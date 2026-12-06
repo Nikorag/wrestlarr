@@ -43,7 +43,7 @@ Wrestling doesn't fit a movie or TV model: a PPV is not a movie, and a weekly sh
 **Acquisition**
 - Native acquisition engine: search, grab, retry with exponential backoff, blocklist on genuine download failures, one open acquisition per event enforced in the database, so you can't get the same event twice.
 - Search through Prowlarr, or directly through Torznab/Newznab indexers.
-- Native download clients: **qBittorrent, SABnzbd, Transmission, Deluge**. Wrestlarr integrates with them; it is not a torrent or Usenet client.
+- Native download clients: **qBittorrent, SABnzbd, NZBGet, Transmission, Deluge**. Wrestlarr integrates with them; it is not a torrent or Usenet client.
 
 **Library**
 - Root folders, configurable naming, **hardlink / copy / move** import, duplicate detection, library scan and manual import.
@@ -124,7 +124,7 @@ npm start                       # http://localhost:6767
 1. **Create the admin account** on first visit. Until you do, nothing else is accessible.
 2. **Settings → Media**: add a **root folder** (where finished events are imported). Without one, completed downloads can't be imported (the dashboard will tell you).
 3. **Settings → Indexers**: add Prowlarr, or Torznab/Newznab indexers directly.
-4. **Settings → Download Clients**: add qBittorrent / SABnzbd / Transmission / Deluge and use *Test*.
+4. **Settings → Download Clients**: add qBittorrent / SABnzbd / NZBGet / Transmission / Deluge and use *Test*.
 5. **Settings → Profiles**: review the default quality profiles per content type.
 6. **Promotions → Add New**: search the catalogue (or add one manually). Choose which content types to monitor.
 7. Open an event and use **Automatic search**, **Interactive search** or the **Diagnostics** tab.
@@ -265,7 +265,7 @@ CI: [`.github/workflows/docker.yml`](.github/workflows/docker.yml) runs typechec
 | Parser, matcher, events, pipeline, quality, jobs, auth, API | Covered by automated tests (120) |
 | End-to-end acquire → import | Tested against mock indexers/clients over real HTTP |
 | Prowlarr as a Radarr app (indexer sync, update, delete) | **Verified live** against a real Prowlarr container |
-| qBittorrent, SABnzbd, Transmission, Deluge | Mock-tested only. Not yet run against real clients (Deluge category filtering needs its Label plugin) |
+| qBittorrent, SABnzbd, NZBGet, Transmission, Deluge | Mock-tested only. Not yet run against real clients (Deluge category filtering needs its Label plugin) |
 | Sonarr / Radarr hand-off | Not yet run against real apps |
 | UI | Rendered and checked in headless Chromium (desktop and phone width); not exhaustively tested by hand |
 | Metadata | The TheSportsDB free tier returns limited rows; coverage will vary by promotion |

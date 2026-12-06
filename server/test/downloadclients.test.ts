@@ -45,10 +45,11 @@ describe('createAdapter / definitions', () => {
     const cfg = { url: 'http://x', category: 'c' };
     expect(createAdapter('qbittorrent', cfg).protocol).toBe('torrent');
     expect(createAdapter('sabnzbd', cfg).protocol).toBe('usenet');
+    expect(createAdapter('nzbget', cfg).protocol).toBe('usenet');
     expect(createAdapter('transmission', cfg).type).toBe('transmission');
     expect(createAdapter('deluge', cfg).type).toBe('deluge');
     expect(() => createAdapter('nope' as any, cfg)).toThrow();
-    expect(CLIENT_DEFINITIONS.map((d) => d.type).sort()).toEqual(['deluge', 'qbittorrent', 'sabnzbd', 'transmission']);
+    expect(CLIENT_DEFINITIONS.map((d) => d.type).sort()).toEqual(['deluge', 'nzbget', 'qbittorrent', 'sabnzbd', 'transmission']);
     expect(CLIENT_DEFINITIONS.find((d) => d.type === 'sabnzbd')!.fields.some((f) => f.name === 'apiKey' && f.type === 'password')).toBe(true);
   });
   it('honours urlBase', async () => {
@@ -196,6 +197,63 @@ describe('SABnzbd', () => {
     const qs = m.reqs.map((r) => new URL(r.url, 'http://x').searchParams).filter((p) => p.get('name'));
     expect(qs.map((p) => `${p.get('mode')}:${p.get('name')}:${p.get('value')}`)).toEqual(['queue:pause:q1', 'queue:resume:q1', 'queue:delete:q1', 'history:delete:h1']);
     expect(qs[2].get('del_files')).toBe('1');
+  });
+});
+
+describe('NZBGet', () => {
+  const auth = 'Basic ' + Buffer.from('nzbget:secret').toString('base64');
+  function ng() {
+    const calls: { method: string; params: any[] }[] = [];
+    const m = mock((r, res) => {
+      if (r.headers.authorization !== auth) { res.writeHead(401); return res.end(); }
+      const b = JSON.parse(r.body.toString()); calls.push({ method: b.method, params: b.params });
+      const ok = (result: unknown) => json(res, { version: '1.1', result });
+      switch (b.method) {
+        case 'version': return ok('24.5');
+        case 'status': return ok({ DownloadRate: 1000, DownloadPaused: false });
+        case 'append': return ok(b.params[1] === 'bad' ? 0 : 42);
+        case 'listgroups': return ok([
+          { NZBID: 1, NZBName: 'Q1', Status: 'DOWNLOADING', Category: 'wrestlarr', FileSizeMB: 100, RemainingSizeMB: 25 },
+          { NZBID: 2, NZBName: 'Q2', Status: 'PAUSED', Category: 'wrestlarr', FileSizeMB: 10, RemainingSizeMB: 10 },
+          { NZBID: 3, NZBName: 'Q3', Status: 'UNPACKING', Category: 'wrestlarr', FileSizeMB: 10, RemainingSizeMB: 0 },
+          { NZBID: 4, NZBName: 'Other', Status: 'QUEUED', Category: 'tv', FileSizeMB: 10, RemainingSizeMB: 10 }]);
+        case 'history': return ok([
+          { NZBID: 10, Name: 'Done', Status: 'SUCCESS/ALL', Category: 'wrestlarr', FileSizeMB: 5, DestDir: '/inter/Done', FinalDir: '/complete/Done' },
+          { NZBID: 11, Name: 'Bad', Status: 'FAILURE/HEALTH', Category: 'wrestlarr', FileSizeMB: 5, DestDir: '/inter/Bad' },
+          { NZBID: 12, Name: 'ScriptWarn', Status: 'WARNING/SCRIPT', Category: 'wrestlarr', FileSizeMB: 5, DestDir: '/inter/S' },
+          { NZBID: 13, Name: 'Other', Status: 'SUCCESS/ALL', Category: 'tv', FileSizeMB: 5 }]);
+        case 'editqueue': return ok(true);
+      }
+      json(res, { version: '1.1', error: { code: 1, message: 'Invalid procedure' } });
+    });
+    return m.then((x) => ({ ...x, calls }));
+  }
+  const cfg = (url: string) => ({ url, username: 'nzbget', password: 'secret', category: 'wrestlarr' });
+  it('tests ok with Basic auth; wrong password -> ok:false', async () => {
+    const m = await ng();
+    expect(await createAdapter('nzbget', cfg(m.url)).test()).toMatchObject({ ok: true, version: '24.5' });
+    const bad = await createAdapter('nzbget', { ...cfg(m.url), password: 'nope' }).test();
+    expect(bad.ok).toBe(false); expect(bad.message).toMatch(/authentication failed/);
+  });
+  it('adds by URL (NZBGet fetches it) and by NZB file (base64), with category', async () => {
+    const m = await ng(); const c = createAdapter('nzbget', cfg(m.url));
+    expect(await c.add({ title: 'T', downloadUrl: 'http://p/x.nzb', category: 'wrestlarr' })).toBe('42');
+    expect(m.calls.at(-1)!.params.slice(0, 3)).toEqual(['T.nzb', 'http://p/x.nzb', 'wrestlarr']);
+    await c.add({ title: 'T', file: Buffer.from('<nzb/>'), category: 'wrestlarr', paused: true });
+    const p = m.calls.at(-1)!.params; expect(Buffer.from(p[1], 'base64').toString()).toBe('<nzb/>'); expect(p[5]).toBe(true);
+    await expect(c.add({ title: 'T', downloadUrl: 'bad', category: 'wrestlarr' })).rejects.toThrow(/refused/);
+    await expect(c.add({ title: 'T', category: 'wrestlarr' })).rejects.toThrow(/no URL or NZB/);
+  });
+  it('merges queue and history filtered by category and maps states', async () => {
+    const m = await ng(); const items = await createAdapter('nzbget', cfg(m.url)).list();
+    expect(items.map((i) => [i.id, i.state])).toEqual([['1', 'downloading'], ['2', 'paused'], ['3', 'downloading'], ['10', 'completed'], ['11', 'failed'], ['12', 'completed']]);
+    expect(items[0].progress).toBeCloseTo(0.75); expect(items[0].eta).toBe(Math.round(25 * 1048576 / 1000));
+    expect(items[3].savePath).toBe('/complete/Done'); expect(items[4].error).toBe('FAILURE/HEALTH'); expect(items[4].savePath).toBeNull();
+  });
+  it('pause/resume/remove pick queue or history commands', async () => {
+    const m = await ng(); const c = createAdapter('nzbget', cfg(m.url));
+    await c.pause('1'); await c.resume('1'); await c.remove('1', true); await c.remove('1', false); await c.remove('10', true); await c.remove('10', false);
+    expect(m.calls.filter((x) => x.method === 'editqueue').map((x) => `${x.params[0]}:${x.params[2][0]}`)).toEqual(['GroupPause:1', 'GroupResume:1', 'GroupFinalDelete:1', 'GroupDelete:1', 'HistoryFinalDelete:10', 'HistoryDelete:10']);
   });
 });
 

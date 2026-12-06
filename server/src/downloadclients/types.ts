@@ -1,4 +1,4 @@
-export type ClientType = 'qbittorrent' | 'sabnzbd' | 'transmission' | 'deluge';
+export type ClientType = 'qbittorrent' | 'sabnzbd' | 'nzbget' | 'transmission' | 'deluge';
 export interface ClientConfig { url: string; username?: string; password?: string; apiKey?: string; category: string; urlBase?: string; timeoutMs?: number }
 export type ItemState = 'queued' | 'downloading' | 'paused' | 'completed' | 'failed';
 export interface ClientItem { id: string; name: string; state: ItemState; progress: number; size: number; speed: number; eta: number | null; savePath: string | null; error?: string; category?: string }
