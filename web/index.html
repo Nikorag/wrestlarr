@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Wrestlarr</title>
 <!--WRESTLARR_CONFIG-->
 <script>
@@ -14,6 +14,10 @@
 </script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <script type="module" src="./src/main.tsx"></script>
+<script>
+  // iOS Safari ignores user-scalable=no; block pinch gestures explicitly.
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (e) { document.addEventListener(e, function (ev) { ev.preventDefault(); }); });
+</script>
 </head>
 <body><div id="root"></div></body>
 </html>

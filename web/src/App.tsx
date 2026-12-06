@@ -53,7 +53,8 @@ function GlobalSearch() {
   return <div className="gsearch"><input placeholder="Search promotions & events" value={t} onChange={(e) => setT(e.target.value)} onBlur={() => setTimeout(() => setRes(null), 200)} />
     {res && <div className="results">{res.promotions.map((p: any) => <a key={p.id} href="#" onClick={(e) => { e.preventDefault(); go(`/promotions/${p.id}`); }}>{p.name}<small>Promotion</small></a>)}
       {res.events.map((e: any) => <a key={e.id} href="#" onClick={(ev) => { ev.preventDefault(); go(`/events/${e.id}`); }}>{e.name}<small>{e.promotion?.name} · {e.date ?? 'TBC'}</small></a>)}
-      {!res.promotions.length && !res.events.length && <a href="#" onClick={(e) => e.preventDefault()}>No results</a>}</div>}</div>;
+      {!res.promotions.length && !res.events.length && <a href="#" onClick={(e) => e.preventDefault()}>No results in your library</a>}
+      {!res.promotions.length && <a className="add-new" href="#" onClick={(e) => { e.preventDefault(); go(`/add?term=${encodeURIComponent(t.trim())}`); }}>Add “{t.trim()}” as a new promotion…<small>Search the promotion catalogue</small></a>}</div>}</div>;
 }
 
 function Shell({ auth, onLogout }: { auth: AuthState; onLogout: () => void }) {

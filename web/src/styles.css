@@ -25,9 +25,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .gsearch .results small{color:var(--mu);display:block}
 .icon-btn{background:none;border:0;cursor:pointer;color:#ccc;padding:6px;border-radius:4px}.icon-btn:hover{background:#333;color:#fff}
 .toolbar{display:flex;gap:2px;padding:6px 14px;background:#262626;border-bottom:1px solid var(--bd);overflow-x:auto;position:sticky;top:52px;z-index:30}
-.tool{background:none;border:0;color:#ccc;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 12px;min-width:62px;border-radius:4px;font-size:11px;white-space:nowrap}
+.tool{flex:0 0 auto;background:none;border:0;color:#ccc;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 12px;min-width:62px;border-radius:4px;font-size:11px;white-space:nowrap}
 .tool:hover:not(:disabled){background:#333;color:#fff}.tool:disabled{opacity:.4;cursor:default}.tool.active{color:var(--gold)}.tool.danger:hover{color:var(--red)}
-.toolsep{width:1px;background:var(--bd);margin:4px 6px}
+.toolsep{flex:0 0 1px;width:1px;background:var(--bd);margin:4px 6px}
 .page{padding:16px 18px 60px;max-width:1700px;width:100%}
 .page-title{font-size:22px;font-weight:400;margin:0 0 14px}
 .overlay{display:none}
@@ -126,3 +126,8 @@ code,.mono-t{font-family:ui-monospace,Consolas,monospace;font-size:12px;backgrou
   .gsearch{width:auto;flex:1}.sigrow{grid-template-columns:70px 60px 1fr}.hide-m{display:none}
   .toolbar{top:52px}.page-title{font-size:19px}.trunc{max-width:260px}
 }
+
+/* mobile: no pinch / double-tap zoom, and 16px form controls so iOS doesn't zoom on focus */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+@media (max-width:768px){input,select,textarea{font-size:16px}}
+.gsearch .results a.add-new{color:var(--gold)}

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CONTENT_LABEL, CONTENT_TYPES, get, post } from '../api';
 import { Badge, Check, Empty, ErrorBox, Field, Icon, Loading, Modal, Monitor, Page, Poster, Progress, Toolbar, ToolBtn, ToolSep, useAction, useApi, usePersistentState, useSort } from '../components/ui';
 
@@ -64,7 +64,10 @@ export function AddNew() {
   const [term, setTerm] = useState(''); const [res, setRes] = useState<any>(null); const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState<any>(null); const [manual, setManual] = useState(false);
   const act = useAction(); const nav = useNavigate();
-  const search = async (e?: React.FormEvent) => { e?.preventDefault(); setBusy(true); const r = await act(() => get(`/promotions/lookup?term=${encodeURIComponent(term)}`)); setBusy(false); if (r) setRes(r); };
+  const run = async (q: string) => { setBusy(true); const r = await act(() => get(`/promotions/lookup?term=${encodeURIComponent(q)}`)); setBusy(false); if (r) setRes(r); };
+  const search = async (e?: React.FormEvent) => { e?.preventDefault(); await run(term); };
+  const [qs] = useSearchParams(); const initial = qs.get('term');
+  useEffect(() => { if (initial) { setTerm(initial); void run(initial); } }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const [m, setM] = useState({ name: '', country: '', website: '', description: '', aliases: '' });
   return <Page title="Add New Promotion">
     <form className="inline" onSubmit={search} style={{ marginBottom: 14 }}><input style={{ flex: 1, minWidth: 200 }} placeholder="Search by name, partial name or alias (e.g. WWE, New Japan, ROH)…" value={term} autoFocus onChange={(e) => setTerm(e.target.value)} /><button className="btn primary" disabled={busy}><Icon n="search" /> Search</button><button type="button" className="btn" onClick={() => setManual(true)}>Create manually</button></form>
