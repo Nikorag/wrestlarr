@@ -280,4 +280,4 @@ Bug reports with real-world release names that mis-match are especially welcome.
 
 ## License
 
-No license has been chosen yet; until one is added, all rights are reserved by the author.
+[MIT](LICENSE)
