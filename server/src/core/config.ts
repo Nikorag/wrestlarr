@@ -14,14 +14,24 @@ export interface AppConfig {
   allowInsecureLocalhost: boolean;
 }
 
+/**
+ * Kubernetes injects service-link variables for a Service named "wrestlarr" (e.g. WRESTLARR_PORT=tcp://10.0.0.1:6767),
+ * which collide with ours. Only a plain port number is honoured; anything else falls back to the default.
+ */
+export function parsePort(v: string | undefined, fallback: number): number {
+  const t = (v ?? '').trim();
+  const n = /^\d{1,5}$/.test(t) ? Number(t) : NaN;
+  return n >= 1 && n <= 65535 ? n : fallback;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const configDir = path.resolve(env.WRESTLARR_CONFIG_DIR ?? './config');
   let urlBase = (env.WRESTLARR_URL_BASE ?? '').trim();
   if (urlBase && !urlBase.startsWith('/')) urlBase = '/' + urlBase;
   urlBase = urlBase.replace(/\/+$/, '');
   return {
-    port: Number(env.WRESTLARR_PORT ?? 6767),
-    host: env.WRESTLARR_HOST ?? '0.0.0.0',
+    port: parsePort(env.WRESTLARR_PORT, 6767),
+    host: env.WRESTLARR_HOST && !env.WRESTLARR_HOST.includes('://') ? env.WRESTLARR_HOST : '0.0.0.0',
     configDir,
     dbPath: env.WRESTLARR_DB_PATH ?? path.join(configDir, 'wrestlarr.db'),
     urlBase,

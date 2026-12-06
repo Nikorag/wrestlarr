@@ -23,7 +23,7 @@ Single Node 22 process (Fastify) + SQLite + a React SPA served by the same proce
 | `server/src/knowledge`, `parser` | wrestling vocabulary, event-type/part/programme inference, release-name parser, alias expansion, search-query suggestion |
 | `server/src/matching` | weighted release→event matching with vetoes, thresholds and margin |
 | `server/src/quality` | quality profiles: accept/reject, scoring, upgrade decisions |
-| `server/src/metadata` | provider interface, built-in catalogue (16 promotions), TheSportsDB provider |
+| `server/src/metadata` | provider interface, built-in catalogue (16 promotions), TheSportsDB provider (weekly shows, artwork; free key is capped at ~15 events/season), Wikipedia provider (parses each promotion's PPV list page; wikitext tables located by header names; id = page title) |
 | `server/src/services` | all business logic; routes stay thin |
 | `server/src/indexers`, `downloadclients`, `external` | outbound adapters (Prowlarr/Torznab, four download clients, Sonarr/Radarr) |
 | `server/src/jobs` | queue (idempotency keys, backoff, dead-lettering, stale-lock recovery), handlers, worker, scheduler |
@@ -46,7 +46,7 @@ Single Node 22 process (Fastify) + SQLite + a React SPA served by the same proce
 | Risk | Mitigation / status |
 |---|---|
 | Release naming is chaotic (editions, parts, re-uploads, "WWE Raw 2026 12 01") | Parser + veto-based matcher, manual override, test corpus. Real-world coverage will need tuning from user feedback. |
-| Metadata coverage (free TheSportsDB tier is limited, dates are provisional) | Pluggable providers, manual events, provisional dates shown distinctly, no invented data. |
+| Metadata coverage (free TheSportsDB tier is limited, dates are provisional) | Pluggable providers; Wikipedia supplies PPV lists; duplicates across sources merge by name/date/venue; provider priority makes Wikipedia's date win; TheSportsDB local (not UTC) dates are used. Manual events, provisional dates shown distinctly, no invented data. Wikipedia table layouts can change; the parser is covered by fixtures of the live page shapes. |
 | Download client API drift | Adapters are tested against mocked HTTP only, **not real clients** (see README). |
 | Sonarr/Radarr handoff semantics | `release/push` and command behaviour verified from docs/source, not against live apps. |
 | Prowlarr compat | Verified live against one Prowlarr version (see RADARR-COMPAT.md). |

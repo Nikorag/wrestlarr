@@ -5,6 +5,7 @@ import type { AppContext } from './context';
 import { logActivity } from './activity';
 import { badRequest, conflict, notFound } from './errors';
 import type { EventResult, PromotionResult } from '../metadata/provider';
+import { catalogueLinkedIds } from '../metadata/catalogue';
 import { refreshAllEventStatuses, upsertEventFromProvider } from './events';
 
 export interface MonitoringConfig { contentType: ContentType; enabled: boolean; scope: 'all' | 'selected'; selected: string[]; profileId: string | null; acquisitionOwner: string | null }
@@ -239,7 +240,13 @@ export async function refreshPromotionMetadata(ctx: AppContext, id: string) {
 
 export async function discoverEvents(ctx: AppContext, promotionId: string) {
   const row = getPromotionRow(ctx, promotionId);
-  const ids = promotionExternalIds(ctx, promotionId);
+  let ids = promotionExternalIds(ctx, promotionId);
+  // Promotions added before the catalogue knew an id for another provider get it back-filled (never overwriting).
+  if (ids.catalogue) {
+    const extra = Object.entries(catalogueLinkedIds(ids.catalogue)).filter(([prov]) => !ids[prov]);
+    for (const [prov, ext] of extra) ctx.db.run("INSERT OR IGNORE INTO external_ids (entity_type, entity_id, provider, external_id) VALUES ('promotion',?,?,?)", promotionId, prov, ext);
+    if (extra.length) ids = promotionExternalIds(ctx, promotionId);
+  }
   const summary = { created: 0, updated: 0, unchanged: 0, merged: 0, errors: [] as string[] };
   const results: EventResult[] = [];
   for (const prov of ctx.metadata) {
@@ -247,8 +254,10 @@ export async function discoverEvents(ctx: AppContext, promotionId: string) {
     try { results.push(...(await prov.listEvents({ name: row.name, externalIds: ids }))); }
     catch (e) { summary.errors.push(`${prov.id}: ${(e as Error).message}`); ctx.log.warn('event discovery failed', { provider: prov.id, promotion: row.name, error: (e as Error).message }); }
   }
-  // process parts after parents so ordering is deterministic
-  results.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'));
+  // Process lower-priority sources first so curated Wikipedia data (dates, venues) wins when two sources describe one event;
+  // within a source, by date so multi-part events are processed in order.
+  const priority = (p: string) => (p === 'wikipedia' ? 1 : 0);
+  results.sort((a, b) => priority(a.provider) - priority(b.provider) || (a.date ?? '9999').localeCompare(b.date ?? '9999'));
   for (const r of results) {
     const out = upsertEventFromProvider(ctx, row.id, r);
     summary[out.action]++;

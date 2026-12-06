@@ -257,3 +257,13 @@ describe('torznab parsing', () => {
   });
   it('surfaces indexer error documents', () => { expect(() => parseTorznab('<error code="100" description="Incorrect user credentials"/>', 'i', 1, 'torrent')).toThrow(/Incorrect user credentials/); });
 });
+
+import { loadConfig as loadCfg } from '../src/core/config';
+describe('config environment parsing', () => {
+  it('ignores Kubernetes service-link values that collide with WRESTLARR_PORT / WRESTLARR_HOST', () => {
+    const c = loadCfg({ WRESTLARR_PORT: 'tcp://10.43.152.207:6767', WRESTLARR_HOST: 'tcp://10.43.152.207' } as any);
+    expect(c.port).toBe(6767); expect(c.host).toBe('0.0.0.0');
+    expect(loadCfg({ WRESTLARR_PORT: '8080', WRESTLARR_HOST: '127.0.0.1' } as any)).toMatchObject({ port: 8080, host: '127.0.0.1' });
+    expect(loadCfg({ WRESTLARR_PORT: '99999' } as any).port).toBe(6767);
+  });
+});

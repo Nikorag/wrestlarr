@@ -32,7 +32,7 @@ Wrestling doesn't fit a movie or TV model: a PPV is not a movie, and a weekly sh
 - Events are first-class records with their own identity. Renames, re-dates and venue changes don't create duplicates; duplicate detection uses aliases, promotion, edition numbers and date proximity.
 - Per-promotion, per-content-type monitoring: **PPV/PLE, weekly, house shows (off by default), tournaments, specials**.
 - Provisional ("TBD" / approximate) dates are tracked and shown distinctly on the calendar.
-- Pluggable metadata providers: the built-in catalogue plus [TheSportsDB](https://www.thesportsdb.com). Manual events are always possible and are never overwritten by providers (locked fields).
+- Pluggable metadata providers: the built-in promotion catalogue, [TheSportsDB](https://www.thesportsdb.com) (weekly shows, artwork) and **Wikipedia's PPV list pages** (the most complete source for PPV/PLE dates and venues; ships for WWE, AEW, TNA, ROH and MLW). Events found by more than one source are merged into one record, and Wikipedia's date wins. Manual events are always possible and are never overwritten by providers (locked fields).
 
 **Finding and matching releases**
 - Wrestling-aware release-name parser: abbreviations, roman numerals, editions and years, parts, dates, resolution/source/codec.
@@ -108,6 +108,10 @@ docker compose up -d --build
 ```
 
 The bundled `docker-compose.yml` is hardened (read-only root filesystem, all capabilities dropped, `no-new-privileges`, non-root user) and has a health check on `/ping`. `deploy/docker-compose.full-stack.yml` is an optional example that runs Prowlarr, qBittorrent, Radarr and Sonarr alongside Wrestlarr.
+
+### Kubernetes
+
+If your Service is named `wrestlarr`, Kubernetes injects `WRESTLARR_PORT=tcp://…` into the pod. Wrestlarr ignores non-numeric values for `WRESTLARR_PORT`/`WRESTLARR_HOST`, so this is harmless, but you can also set `enableServiceLinks: false`.
 
 ### Without Docker
 
@@ -268,7 +272,7 @@ CI: [`.github/workflows/docker.yml`](.github/workflows/docker.yml) runs typechec
 | qBittorrent, SABnzbd, NZBGet, Transmission, Deluge | Mock-tested only. Not yet run against real clients (Deluge category filtering needs its Label plugin) |
 | Sonarr / Radarr hand-off | Not yet run against real apps |
 | UI | Rendered and checked in headless Chromium (desktop and phone width); not exhaustively tested by hand |
-| Metadata | The TheSportsDB free tier returns limited rows; coverage will vary by promotion |
+| Metadata | Wikipedia PPV discovery verified live for AEW (Worlds End 19 Dec 2026 found, merged with TheSportsDB). The TheSportsDB free key returns only ~15 events per season, so Wikipedia is the PPV source. Other promotions' Wikipedia pages parse in testing but vary in layout |
 
 Bug reports with real-world release names that mis-match are especially welcome.
 

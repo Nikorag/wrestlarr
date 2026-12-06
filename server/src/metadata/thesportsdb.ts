@@ -72,9 +72,12 @@ export class TheSportsDbProvider implements MetadataProvider {
   }
 
   mapEvent(r: any, _promoName: string, leagueId: string): EventResult {
+    // Prefer the venue-local date/time: strTimestamp/dateEvent are UTC, which puts US evening shows on the next day.
     const ts: string | undefined = r.strTimestamp || undefined;
-    const date = (ts?.slice(0, 10) || r.dateEvent || null) as string | null;
-    const time = ts && ts.length >= 16 ? ts.slice(11, 16) : r.strTime && r.strTime !== '00:00:00' ? String(r.strTime).slice(0, 5) : null;
+    const local = /^\d{4}-\d{2}-\d{2}$/.test(r.dateEventLocal ?? '');
+    const date = (local ? r.dateEventLocal : ts?.slice(0, 10) || r.dateEvent || null) as string | null;
+    const lt = local && r.strTimeLocal && r.strTimeLocal !== '00:00:00' ? String(r.strTimeLocal).slice(0, 5) : null;
+    const time = lt ?? (local ? null : ts && ts.length >= 16 ? ts.slice(11, 16) : r.strTime && r.strTime !== '00:00:00' ? String(r.strTime).slice(0, 5) : null);
     const name = String(r.strEvent ?? '').trim();
     const part = detectPart(name);
     const type = inferEventType(part?.parent ?? name);
