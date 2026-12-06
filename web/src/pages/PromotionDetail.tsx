@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CONTENT_LABEL, TYPE_LABEL, del, fmtDate, post, put } from '../api';
+import { MonitorFromPicker } from './Promotions';
 import { Badge, Chips, Confirm, Empty, ErrorBox, Field, Loading, Modal, Monitor, Page, Pill, Poster, Section, Switch, Tabs, Toolbar, ToolBtn, ToolSep, useAction, useApi, useSort, useToast } from '../components/ui';
 
 export default function PromotionDetail() {
@@ -57,6 +58,7 @@ function MonitoringEditor({ promo, profiles, onSaved }: { promo: any; profiles: 
   useEffect(() => setCfg(promo.monitoring), [promo.monitoring]);
   const set = (ct: string, patch: any) => setCfg(cfg.map((c) => c.contentType === ct ? { ...c, ...patch } : c));
   return <div className="panel"><div className="panel-body">
+    <Field label="Monitor events"><MonitorFromPicker value={promo.monitorFrom ?? null} onChange={async (v) => { const r = await act(() => put(`/promotions/${promo.id}`, { monitorFrom: v }), 'Monitoring window saved'); if (r) onSaved(); }} /></Field>
     <p className="muted small" style={{ marginTop: 0 }}>Each content type is monitored independently. House shows never ride along with PPV monitoring.</p>
     <div className="table-wrap"><table className="t"><thead><tr><th>Monitor</th><th>Content</th><th>Scope</th><th>Profile</th><th>Acquisition owner</th></tr></thead><tbody>
       {cfg.map((c) => <tr key={c.contentType}><td><Switch checked={c.enabled} onChange={(v) => set(c.contentType, { enabled: v })} /></td><td><b>{CONTENT_LABEL[c.contentType]}</b></td>

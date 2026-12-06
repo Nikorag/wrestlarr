@@ -184,7 +184,7 @@ describe('Scenario D: synced indexers are used for searching (no Prowlarr API co
     const schemas = (await call('GET', '/api/v3/indexer/schema')).json();
     await call('POST', '/api/v3/indexer', buildLikeProwlarr(schemas, { name: 'TestTracker', protocol: 'torrent', prowlarrUrl: `${env.url}/tz`, indexerId: 1, prowlarrKey: env.prowlarrKey, cats: [5000], first: true }));
     saveClient(ctx, { name: 'qBit', type: 'qbittorrent', config: { url: env.url, urlBase: '/qb', username: 'admin', password: 'adminadmin' } });
-    const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1' });
+    const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1', monitorFrom: null });
     const eventId = queryEvents(ctx, { promotionId: promo.id }).records[0].id;
     env.prowlarrReleases = [{ guid: 'x1', title: 'WWE.WrestleMania.42.2026.1080p.WEB.h264-HEEL', seeders: 12 }, { guid: 'x2', title: 'WWE.WrestleMania.41.2025.1080p.WEB.h264-OLD' }];
     const res = await searchReleases(ctx, eventId, { interactive: true });

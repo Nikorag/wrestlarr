@@ -59,7 +59,7 @@ beforeEach(async () => {
   saveIndexer(ctx, { kind: 'prowlarr', name: 'Prowlarr', config: { url: `${env.url}/prowlarr`, apiKey: env.prowlarrKey } });
   saveClient(ctx, { name: 'qBit', type: 'qbittorrent', config: { url: env.url, urlBase: '/qb', username: 'admin', password: env.qbPass } });
   env.prowlarrReleases = [{ guid: 'g1', title: 'WWE.WrestleMania.42.2026.1080p.WEB.h264-HEEL' }];
-  const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1' }); promoId = promo.id;
+  const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1', monitorFrom: null }); promoId = promo.id;
   setMonitoring(ctx, promoId, [{ contentType: 'weekly', enabled: true }]);
   const evs = queryEvents(ctx, { promotionId: promoId }).records;
   ppvId = evs.find((e) => e.eventType === 'ppv')!.id; rawId = evs.find((e) => e.eventType === 'weekly_tv')!.id;

@@ -26,19 +26,35 @@ export function MonitoringPicker({ value, onChange }: { value: Record<string, bo
   return <>{CONTENT_TYPES.map((c) => <Check key={c} checked={!!value[c]} onChange={(v) => onChange({ ...value, [c]: v })}>{CONTENT_LABEL[c]}</Check>)}</>;
 }
 
+/** "Monitor events from": All events (null) or from a date (default today = future events only). */
+export function MonitorFromPicker({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const mode = value === null ? 'all' : value === today ? 'future' : 'date';
+  return <>
+    <select value={mode} onChange={(e) => onChange(e.target.value === 'all' ? null : e.target.value === 'future' ? today : (value ?? today))}>
+      <option value="future">Future events only (from today)</option>
+      <option value="date">Events from a date…</option>
+      <option value="all">All events, including past ones</option>
+    </select>
+    {mode === 'date' && <input type="date" value={value ?? today} onChange={(e) => onChange(e.target.value || null)} style={{ marginLeft: 8 }} />}
+    <small className="help" style={{ display: 'block' }}>Past events before this date are never searched or downloaded. Events that are upcoming now are still grabbed after they air. You can always search a past event manually.</small>
+  </>;
+}
+
 function AddModal({ item, onClose }: { item: any; onClose: () => void }) {
   const [mon, setMon] = useState<Record<string, boolean>>({ ppv: true, weekly: false, house: false, tournament: true, special: true });
-  const [profileId, setProfileId] = useState('');
+  const [profileId, setProfileId] = useState(''); const [monitorFrom, setMonitorFrom] = useState<string | null>(new Date().toISOString().slice(0, 10));
   const profiles = useApi<any[]>('/profiles'); const act = useAction(); const nav = useNavigate(); const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
-    const body = item.manual ? { manual: item.manual, monitoring: mon, profileId: profileId || null } : { provider: item.provider, externalId: item.externalId, monitoring: mon, profileId: profileId || null };
+    const body = item.manual ? { manual: item.manual, monitoring: mon, monitorFrom, profileId: profileId || null } : { provider: item.provider, externalId: item.externalId, monitoring: mon, monitorFrom, profileId: profileId || null };
     const p = await act(() => post('/promotions', body), 'Promotion added'); setBusy(false);
     if (p) nav(`/promotions/${p.id}`);
   };
   return <Modal title={`Add ${item.name ?? item.manual?.name}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={submit}>{busy ? 'Adding & discovering events…' : 'Add'}</button></>}>
     {item.description && <p className="muted small">{item.description}</p>}
     <Field label="Monitor"><MonitoringPicker value={mon} onChange={setMon} /></Field>
+    <Field label="Monitor events"><MonitorFromPicker value={monitorFrom} onChange={setMonitorFrom} /></Field>
     <small className="help">House shows are off by default and never affect PPV monitoring. You can fine-tune this later.</small>
     <Field label="Acquisition profile (optional)"><select value={profileId} onChange={(e) => setProfileId(e.target.value)}><option value="">Use global defaults</option>{profiles.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
   </Modal>;

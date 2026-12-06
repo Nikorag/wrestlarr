@@ -197,6 +197,7 @@ export function isEventMonitored(ctx: AppContext, ev: any): boolean {
   const ct: ContentType = EVENT_TYPE_TO_CONTENT[ev.event_type as EventTypeCode] ?? 'special';
   const cfg = ctx.db.get<any>('SELECT * FROM promotion_monitoring_configs WHERE promotion_id = ? AND content_type = ?', ev.promotion_id, ct);
   if (!cfg || !cfg.enabled) return false;
+  if (promo.monitor_from && ev.event_date && ev.event_date < promo.monitor_from) return false; // before the promotion's "monitor from" date
   if (cfg.scope === 'all') return true;
   const sel = parseJson<string[]>(cfg.selected, []).map(String);
   return sel.includes(ev.id) || (!!ev.series_key && sel.includes(ev.series_key)) || (!!ev.programme_id && sel.includes(ev.programme_id));

@@ -18,4 +18,6 @@ First run: `POST /auth/setup {username,password}`; afterwards `POST /auth/login`
 | Notifications | `GET/POST/PUT/DELETE /notifications`, `GET /notifications/schema`, `POST /notifications/:id/test` |
 | Settings | `GET/PUT /settings/:key` |
 
+`PUT /promotions/:id` accepts `monitorFrom` (`YYYY-MM-DD` or `null` for all events); `POST /promotions` takes the same field and defaults to today when omitted. Events dated before it are unmonitored (an explicit per-event `monitored: true` still wins).
+
 The compat API under `/api/v3` is documented in [RADARR-COMPAT.md](RADARR-COMPAT.md). Versioning: breaking changes get a new `/api/v2` prefix; `v1` is additive only.

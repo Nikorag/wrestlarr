@@ -31,6 +31,7 @@ Wrestling doesn't fit a movie or TV model: a PPV is not a movie, and a weekly sh
 - Promotions are the central entity (WWE, AEW, TNA, NJPW and more ship in a built-in catalogue; anything else can be added manually) with aliases and programmes (Raw, Dynamite, …).
 - Events are first-class records with their own identity. Renames, re-dates and venue changes don't create duplicates; duplicate detection uses aliases, promotion, edition numbers and date proximity.
 - Per-promotion, per-content-type monitoring: **PPV/PLE, weekly, house shows (off by default), tournaments, specials**.
+- **Monitor from**: each promotion has a monitoring window. New promotions default to *future events only* (from the day you add them), so past events aren't searched. Choose *from a date* or *all events* on the promotion's Monitoring tab. Events that were upcoming when you set it are still grabbed after they air; a manual search always works.
 - Provisional ("TBD" / approximate) dates are tracked and shown distinctly on the calendar.
 - Pluggable metadata providers: the built-in promotion catalogue, [TheSportsDB](https://www.thesportsdb.com) (weekly shows, artwork) and **Wikipedia's PPV list pages** (the most complete source for PPV/PLE dates and venues; ships for WWE, AEW, TNA, ROH and MLW). Events found by more than one source are merged into one record, and Wikipedia's date wins. Manual events are always possible and are never overwritten by providers (locked fields).
 

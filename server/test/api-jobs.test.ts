@@ -89,7 +89,7 @@ describe('REST API resources', () => {
   it('runs promotion → monitoring → events → calendar → wanted → dashboard through HTTP', async () => {
     const lookup = (await api('GET', '/api/v1/promotions/lookup?term=wwe')).json();
     expect(lookup.results[0]).toMatchObject({ name: 'WWE', added: false });
-    const add = await api('POST', '/api/v1/promotions', { provider: 'mock', externalId: 'wwe-1' });
+    const add = await api('POST', '/api/v1/promotions', { provider: 'mock', externalId: 'wwe-1', monitorFrom: null });
     expect(add.statusCode).toBe(201);
     const p = add.json();
     expect((await api('POST', '/api/v1/promotions', { provider: 'mock', externalId: 'wwe-1' })).statusCode).toBe(409);
@@ -143,7 +143,7 @@ describe('REST API resources', () => {
     expect((await api('PUT', '/api/v1/settings/naming', { importMode: 'teleport' })).statusCode).toBe(400);
   });
   it('profile resolution cascades event → promotion content type → promotion → global', async () => {
-    const add = (await api('POST', '/api/v1/promotions', { provider: 'mock', externalId: 'wwe-1' })).json();
+    const add = (await api('POST', '/api/v1/promotions', { provider: 'mock', externalId: 'wwe-1', monitorFrom: null })).json();
     const evs = (await api('GET', `/api/v1/events?promotionId=${add.id}`)).json().records;
     const wm = evs.find((e: any) => e.eventType === 'ppv');
     const { resolveProfile } = await import('../src/services/profiles');

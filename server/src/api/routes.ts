@@ -58,7 +58,7 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get(`${A}/promotions`, async (req) => promo.listPromotions(ctx, { includeRemoved: (req.query as any).includeRemoved === 'true' }));
   app.get(`${A}/promotions/lookup`, async (req) => promo.searchPromotions(ctx, String((req.query as any).term ?? '')));
   app.post(`${A}/promotions`, async (req, reply) => {
-    const b = parse(z.object({ provider: z.string().optional(), externalId: z.string().optional(), manual: z.object({ name: z.string(), description: z.string().optional(), country: z.string().optional(), website: z.string().optional(), promotionType: z.string().optional(), aliases: z.array(z.string()).optional(), logoUrl: z.string().optional() }).optional(), monitoring: z.record(z.boolean()).optional(), profileId: z.string().nullable().optional(), discoverEvents: z.boolean().optional() }), req.body);
+    const b = parse(z.object({ provider: z.string().optional(), externalId: z.string().optional(), manual: z.object({ name: z.string(), description: z.string().optional(), country: z.string().optional(), website: z.string().optional(), promotionType: z.string().optional(), aliases: z.array(z.string()).optional(), logoUrl: z.string().optional() }).optional(), monitoring: z.record(z.boolean()).optional(), profileId: z.string().nullable().optional(), discoverEvents: z.boolean().optional(), monitorFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }), req.body);
     const p = await promo.addPromotion(ctx, b as any); reply.code(201); return p;
   });
   app.get(`${A}/promotions/:id`, async (req) => promo.presentPromotion(ctx, promo.getPromotionRow(ctx, (req.params as any).id)));

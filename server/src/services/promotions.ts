@@ -30,7 +30,7 @@ export function presentPromotion(ctx: AppContext, r: any) {
       SUM(CASE WHEN event_date >= date('now') OR event_date IS NULL THEN 1 ELSE 0 END) upcoming FROM events WHERE promotion_id = ? AND status != 'cancelled'`, r.id);
   return {
     id: r.id, name: r.name, slug: r.slug, description: r.description, country: r.country, website: r.website, promotionType: r.promotion_type,
-    active: !!r.active, logoUrl: r.logo_url, bannerUrl: r.banner_url, monitored: !!r.monitored, acquisitionOwner: r.acquisition_owner, profileId: r.profile_id,
+    active: !!r.active, logoUrl: r.logo_url, bannerUrl: r.banner_url, monitored: !!r.monitored, monitorFrom: r.monitor_from ?? null, acquisitionOwner: r.acquisition_owner, profileId: r.profile_id,
     folderName: r.folder_name, aliases, externalIds, monitoring, programmes, lockedFields: parseJson(r.locked_fields, []), removedAt: r.removed_at,
     createdAt: r.created_at, updatedAt: r.updated_at, metadataRefreshedAt: r.metadata_refreshed_at,
     statistics: { events: stats?.total ?? 0, acquired: stats?.acquired ?? 0, missing: stats?.missing ?? 0, upcoming: stats?.upcoming ?? 0 },
@@ -115,6 +115,8 @@ export interface AddPromotionInput {
   monitoring?: Partial<Record<ContentType, boolean>>;
   profileId?: string | null;
   discoverEvents?: boolean;
+  /** YYYY-MM-DD: events before this date are not monitored. undefined = today (future events only); null = all events. */
+  monitorFrom?: string | null;
 }
 
 export async function addPromotion(ctx: AppContext, input: AddPromotionInput) {
@@ -154,6 +156,8 @@ export async function addPromotion(ctx: AppContext, input: AddPromotionInput) {
         VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`, id, result!.name, slugify(result!.name), result!.description ?? null, result!.country ?? null, result!.website ?? null,
         result!.promotionType ?? 'wrestling', result!.active === false ? 0 : 1, result!.logoUrl ?? null, result!.bannerUrl ?? null, input.profileId ?? null, ts, ts, ts);
     }
+    const monitorFrom = input.monitorFrom === undefined ? ctx.clock().toISOString().slice(0, 10) : input.monitorFrom;
+    if (!removed) ctx.db.run('UPDATE promotions SET monitor_from = ? WHERE id = ?', monitorFrom, id!);
     for (const a of result!.aliases) addPromotionAlias(ctx, id!, a);
     for (const [prov, ext] of Object.entries({ ...(result!.linkedIds ?? {}), [result!.provider]: result!.externalId }))
       ctx.db.run("INSERT OR REPLACE INTO external_ids (entity_type, entity_id, provider, external_id) VALUES ('promotion',?,?,?)", id!, prov, ext);
@@ -174,7 +178,7 @@ export function addPromotionAlias(ctx: AppContext, promotionId: string, alias: s
   if (a) ctx.db.run('INSERT OR IGNORE INTO promotion_aliases (promotion_id, alias) VALUES (?,?)', promotionId, a);
 }
 
-const EDITABLE = { name: 'name', description: 'description', country: 'country', website: 'website', promotionType: 'promotion_type', active: 'active', logoUrl: 'logo_url', bannerUrl: 'banner_url', monitored: 'monitored', acquisitionOwner: 'acquisition_owner', profileId: 'profile_id', folderName: 'folder_name' } as const;
+const EDITABLE = { name: 'name', description: 'description', country: 'country', website: 'website', promotionType: 'promotion_type', active: 'active', logoUrl: 'logo_url', bannerUrl: 'banner_url', monitored: 'monitored', monitorFrom: 'monitor_from', acquisitionOwner: 'acquisition_owner', profileId: 'profile_id', folderName: 'folder_name' } as const;
 
 export function updatePromotion(ctx: AppContext, id: string, patch: Record<string, any>) {
   const row = getPromotionRow(ctx, id);
@@ -183,6 +187,7 @@ export function updatePromotion(ctx: AppContext, id: string, patch: Record<strin
   for (const [k, col] of Object.entries(EDITABLE)) {
     if (!(k in patch)) continue;
     let v = patch[k];
+    if (k === 'monitorFrom' && v != null && v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw badRequest('monitorFrom must be a YYYY-MM-DD date or null');
     if (typeof v === 'boolean') v = v ? 1 : 0;
     sets.push(`${col} = ?`); params.push(v === '' ? null : v);
     if (['name', 'description', 'country', 'website', 'logoUrl', 'bannerUrl', 'promotionType'].includes(k)) locked.add(k);
@@ -191,7 +196,7 @@ export function updatePromotion(ctx: AppContext, id: string, patch: Record<strin
   if (sets.length) ctx.db.run(`UPDATE promotions SET ${sets.join(', ')}, locked_fields = ?, updated_at = ? WHERE id = ?`, ...params, j([...locked]), now(), id);
   if (Array.isArray(patch.aliases)) { ctx.db.run('DELETE FROM promotion_aliases WHERE promotion_id = ?', id); for (const a of patch.aliases) addPromotionAlias(ctx, id, a); }
   logActivity(ctx, { type: 'promotion.updated', entityType: 'promotion', entityId: id, message: `Promotion updated: ${row.name}`, data: { fields: Object.keys(patch) } });
-  if ('monitored' in patch) refreshAllEventStatuses(ctx, id);
+  if ('monitored' in patch || 'monitorFrom' in patch) refreshAllEventStatuses(ctx, id);
   return presentPromotion(ctx, getPromotionRow(ctx, id));
 }
 

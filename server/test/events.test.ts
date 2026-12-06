@@ -7,7 +7,7 @@ import { CatalogueProvider } from '../src/metadata/catalogue';
 const setup = async (events = [] as any[]) => {
   const p = new MockProvider([WWE], events);
   const ctx = testCtx({ metadata: [p] });
-  const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1', discoverEvents: false });
+  const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1', discoverEvents: false, monitorFrom: null });
   return { ctx, p, promo };
 };
 
@@ -173,5 +173,48 @@ describe('discovery', () => {
     const r = await discoverEvents(ctx, promo.id);
     expect(r.errors[0]).toMatch(/provider down/);
     expect(ctx.db.get<any>('SELECT COUNT(*) n FROM events')!.n).toBe(1);
+  });
+});
+
+describe('monitor-from date', () => {
+  const past = ev({ externalId: 'p', name: 'Backlash', date: '2026-03-01' });      // clock is 2026-04-20
+  const soon = ev({ externalId: 's', name: 'Money in the Bank', date: '2026-05-30' });
+  const tbd = ev({ externalId: 't', name: 'Mystery PLE', date: null, datePrecision: 'tbd' });
+  const statuses = (ctx: any, promoId: string) => Object.fromEntries(queryEvents(ctx, { promotionId: promoId }).records.map((e: any) => [e.name, e.acquisitionStatus]));
+
+  it('new promotions default to future events only (today), and "null" means everything', async () => {
+    const ctx = testCtx({ metadata: [new MockProvider([WWE], [past, soon, tbd])] });
+    const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1' });
+    expect(promo.monitorFrom).toBe('2026-04-20');
+    expect(statuses(ctx, promo.id)).toEqual({ 'Backlash': 'unmonitored', 'Money in the Bank': 'upcoming', 'Mystery PLE': 'upcoming' });
+    const all = testCtx({ metadata: [new MockProvider([WWE], [past, soon])] });
+    const p2 = await addPromotion(all, { provider: 'mock', externalId: 'wwe-1', monitorFrom: null });
+    expect(p2.monitorFrom).toBeNull();
+    expect(statuses(all, p2.id).Backlash).toBe('missing');
+  });
+  it('an event that was upcoming when the setting was made is still wanted after it airs', async () => {
+    let now = new Date('2026-04-20T12:00:00Z');
+    const ctx = testCtx({ clock: () => now, metadata: [new MockProvider([WWE], [soon])] });
+    const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1' });
+    now = new Date('2026-06-02T12:00:00Z'); // after the show
+    expect(statuses(ctx, promo.id)['Money in the Bank']).toBe('upcoming');
+    const { refreshAllEventStatuses } = await import('../src/services/events');
+    refreshAllEventStatuses(ctx, promo.id);
+    expect(statuses(ctx, promo.id)['Money in the Bank']).toBe('missing');
+  });
+  it('can be changed later (also to a custom date) and re-evaluates existing events; manual override still wins', async () => {
+    const ctx = testCtx({ metadata: [new MockProvider([WWE], [past, soon])] });
+    const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1', monitorFrom: null });
+    expect(statuses(ctx, promo.id).Backlash).toBe('missing');
+    expect(updatePromotion(ctx, promo.id, { monitorFrom: '2026-04-20' }).monitorFrom).toBe('2026-04-20');
+    expect(statuses(ctx, promo.id).Backlash).toBe('unmonitored');
+    updatePromotion(ctx, promo.id, { monitorFrom: '2026-01-01' });
+    expect(statuses(ctx, promo.id).Backlash).toBe('missing');
+    updatePromotion(ctx, promo.id, { monitorFrom: '2026-04-20' });
+    const id = queryEvents(ctx, { promotionId: promo.id }).records.find((e: any) => e.name === 'Backlash')!.id;
+    updateEvent(ctx, id, { monitored: true });
+    expect(statuses(ctx, promo.id).Backlash).toBe('missing');
+    expect(() => updatePromotion(ctx, promo.id, { monitorFrom: 'yesterday' })).toThrow(/YYYY-MM-DD/);
+    expect(updatePromotion(ctx, promo.id, { monitorFrom: null }).monitorFrom).toBeNull();
   });
 });

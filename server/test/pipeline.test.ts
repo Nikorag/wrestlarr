@@ -26,7 +26,7 @@ beforeEach(async () => {
   saveClient(ctx, { name: 'qBit', type: 'qbittorrent', config: { url: env.url, urlBase: '/qb', username: 'admin', password: env.qbPass } });
   lib = tmpDir('lib-'); dlDir = tmpDir('dl-');
   addRoot(ctx, lib);
-  const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1' });
+  const promo = await addPromotion(ctx, { provider: 'mock', externalId: 'wwe-1', monitorFrom: null });
   eventId = queryEvents(ctx, { promotionId: promo.id }).records[0].id;
 });
 afterEach(async () => { await env.stop(); });
