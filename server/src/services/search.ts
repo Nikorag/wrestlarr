@@ -11,7 +11,18 @@ import { resolveProfile } from './profiles';
 import { getMatchSettings } from './settings';
 
 export class SearchUnavailable extends Error { constructor(msg: string, public sources: SourceStatus[]) { super(msg); } }
-export interface SourceStatus { source: string; query: string; count: number; error?: string }
+export interface SourceStatus { source: string; query: string; count: number; error?: string; ms?: number }
+
+/** Run fn over items with at most `limit` in flight, keeping result order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } }));
+  return out;
+}
+const SEARCH_CONCURRENCY = 3;
+// Browsers (Safari: "Load failed") drop a request that receives no bytes for ~60s, so an interactive search is capped well below that.
+const INTERACTIVE_QUERY_TIMEOUT_MS = 20_000;
+const INTERACTIVE_DEADLINE_MS = 45_000;
 
 export interface ReleaseView {
   id: string; guid: string; title: string; indexer: string; indexerId: number | null; protocol: 'torrent' | 'usenet';
@@ -43,34 +54,51 @@ export function upsertRelease(ctx: AppContext, c: ReleaseCandidate, parsed: Pars
 }
 
 /** Collect raw candidates from the configured indexer sources. */
-export async function fetchCandidates(ctx: AppContext, queries: string[], opts: { indexerIds?: number[]; interactive?: boolean } = {}): Promise<{ candidates: ReleaseCandidate[]; sources: SourceStatus[] }> {
+export async function fetchCandidates(ctx: AppContext, queries: string[], opts: { indexerIds?: number[]; interactive?: boolean; timeoutMs?: number; deadlineMs?: number } = {}): Promise<{ candidates: ReleaseCandidate[]; sources: SourceStatus[] }> {
   const sources: SourceStatus[] = [];
   const out = new Map<string, ReleaseCandidate>();
   const add = (c: ReleaseCandidate) => { const k = `${c.indexerId ?? c.indexer}|${c.guid}`; if (!out.has(k)) out.set(k, c); };
+  // Interactive searches must answer in bounded time: queries run a few at a time, each with its own timeout, and slow ones
+  // are reported (with their duration) instead of holding the whole search hostage. Automatic searches may wait longer.
+  const timeoutMs = opts.timeoutMs ?? (opts.interactive ? INTERACTIVE_QUERY_TIMEOUT_MS : undefined);
+  const started = Date.now();
+  const deadlineMs = opts.deadlineMs ?? (opts.interactive ? INTERACTIVE_DEADLINE_MS : undefined);
   const prowlarr = prowlarrClient(ctx);
   let configured = 0;
   if (prowlarr) {
     configured++;
-    for (const q of queries) {
-      try {
-        const rs = await prowlarr.search({ query: q, indexerIds: opts.indexerIds });
-        sources.push({ source: 'prowlarr', query: q, count: rs.length });
-        for (const r of rs) add({ guid: r.guid, title: r.title, indexer: r.indexer, indexerId: r.indexerId, source: 'prowlarr', protocol: r.protocol === 'usenet' ? 'usenet' : 'torrent', size: r.size ?? null, seeders: r.seeders ?? null, leechers: r.leechers ?? null, publishDate: r.publishDate ?? null, downloadUrl: r.downloadUrl ?? null, magnetUrl: r.magnetUrl ?? null, infoUrl: r.infoUrl ?? null, infoHash: r.infoHash?.toLowerCase() ?? null });
-      } catch (e) { sources.push({ source: 'prowlarr', query: q, count: 0, error: (e as Error).message }); }
+    const runs = await mapLimit(queries, SEARCH_CONCURRENCY, async (q) => {
+      const t = Date.now();
+      // each query gets its own timeout, shortened so that the whole search still ends by the deadline
+      const remaining = deadlineMs == null ? Infinity : deadlineMs - (t - started);
+      if (remaining < 2000) return { q, error: `Skipped: search time limit (${Math.round((deadlineMs ?? 0) / 1000)}s) reached`, ms: 0 };
+      const budget = Math.min(timeoutMs ?? Infinity, remaining);
+      try { const rs = await prowlarr.search({ query: q, indexerIds: opts.indexerIds, timeoutMs: Number.isFinite(budget) ? budget : undefined }); return { q, rs, ms: Date.now() - t }; }
+      catch (e) { return { q, error: (e as Error).message, ms: Date.now() - t }; }
+    });
+    for (const r of runs) {
+      if ('error' in r) { sources.push({ source: 'prowlarr', query: r.q, count: 0, error: r.error, ms: r.ms }); continue; }
+      sources.push({ source: 'prowlarr', query: r.q, count: r.rs.length, ms: r.ms });
+      for (const x of r.rs) add({ guid: x.guid, title: x.title, indexer: x.indexer, indexerId: x.indexerId, source: 'prowlarr', protocol: x.protocol === 'usenet' ? 'usenet' : 'torrent', size: x.size ?? null, seeders: x.seeders ?? null, leechers: x.leechers ?? null, publishDate: x.publishDate ?? null, downloadUrl: x.downloadUrl ?? null, magnetUrl: x.magnetUrl ?? null, infoUrl: x.infoUrl ?? null, infoHash: x.infoHash?.toLowerCase() ?? null });
     }
   } else {
     // No Prowlarr connection: use Torznab/Newznab indexers (including those Prowlarr synced to us as a "Radarr" app).
     const rows = ctx.db.all<any>(`SELECT * FROM indexer_integrations WHERE enabled = 1 AND kind IN ('torznab','newznab') AND ${opts.interactive ? 'enable_interactive' : 'enable_automatic'} = 1 ORDER BY priority, id`)
       .filter((r) => !opts.indexerIds?.length || opts.indexerIds.includes(r.id));
-    for (const row of rows) {
-      configured++;
-      const client = torznabClient(ctx, row);
+    configured += rows.length;
+    // indexers in parallel, each indexer's queries in sequence (be polite to a single tracker)
+    const perIndexer = await mapLimit(rows, SEARCH_CONCURRENCY, async (row) => {
+      const client = torznabClient(ctx, row); const res: { s: SourceStatus; rs: ReleaseCandidate[] }[] = [];
       for (const q of queries) {
-        try { const rs = await client.search(q); sources.push({ source: row.name, query: q, count: rs.length }); rs.forEach(add); }
-        catch (e) { sources.push({ source: row.name, query: q, count: 0, error: (e as Error).message }); }
+        const t = Date.now();
+        try { const rs = await client.search(q); res.push({ s: { source: row.name, query: q, count: rs.length, ms: Date.now() - t }, rs }); }
+        catch (e) { res.push({ s: { source: row.name, query: q, count: 0, error: (e as Error).message, ms: Date.now() - t }, rs: [] }); }
       }
-    }
+      return res;
+    });
+    for (const res of perIndexer) for (const r of res) { sources.push(r.s); r.rs.forEach(add); }
   }
+  ctx.log.info('release search finished', { interactive: !!opts.interactive, queries: queries.length, results: out.size, ms: Date.now() - started, slow: sources.filter((s) => (s.ms ?? 0) > 10_000).map((s) => `${s.query} (${Math.round((s.ms ?? 0) / 1000)}s)`) });
   if (!configured) throw new SearchUnavailable('No indexers are configured. Add Prowlarr (Settings → Indexers) or a Torznab/Newznab indexer.', sources);
   if (sources.length && sources.every((s) => s.error)) throw new SearchUnavailable(`All indexer searches failed: ${sources[0].error}`, sources);
   return { candidates: [...out.values()], sources };

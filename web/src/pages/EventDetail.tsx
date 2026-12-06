@@ -115,9 +115,11 @@ function Releases({ eventId, searchReq, onGrabbed }: { eventId: string; searchRe
       <Chips value={qs} onChange={setQueries} placeholder="add a query, press Enter" />
       <div className="inline" style={{ marginTop: 8 }}><input style={{ flex: 1, minWidth: 180 }} placeholder="Custom search…" value={custom} onChange={(e) => setCustom(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && custom.trim()) { const l = [...qs, custom.trim()]; setQueries(l); setCustom(''); void run(l); } }} /></div>
     </Section>
+    {busy && <div className="muted small" style={{ marginBottom: 8 }}>Searching your indexers… the search is limited to 45 seconds; queries run a few at a time.</div>}
+    {res?.sources?.some((s: any) => s.error) && !err && <div className="alert err"><b>Some searches failed</b><ul style={{ margin: '6px 0 0' }}>{res.sources.filter((s: any) => s.error).map((s: any, i: number) => <li key={i}>“{s.query}”: {s.error}</li>)}</ul></div>}
     {err && <div className="alert err"><b>{err.message}</b>{err.detail?.sources && <ul style={{ margin: '6px 0 0' }}>{err.detail.sources.map((s: any, i: number) => <li key={i}>{s.source}: {s.error ?? `${s.count} results`}</li>)}</ul>}</div>}
     {res && <>
-      <div className="muted small" style={{ marginBottom: 8 }}>Profile: <b>{res.profile?.name}</b> ({res.profile?.source}) · {res.sources?.map((s: any) => `${s.query}: ${s.error ? 'error' : s.count}`).join(' · ')}</div>
+      <div className="muted small" style={{ marginBottom: 8 }}>Profile: <b>{res.profile?.name}</b> ({res.profile?.source}) · {res.sources?.map((s: any) => `${s.query}: ${s.error ? 'failed' : s.count}${s.ms != null ? ` (${(s.ms / 1000).toFixed(1)}s)` : ''}`).join(' · ')}</div>
       <div className="filters"><select value={show} onChange={(e) => setShow(e.target.value as any)}><option value="all">Show all ({res.results.length})</option><option value="ok">Acceptable only ({res.results.filter((r: any) => r.acceptable).length})</option></select></div>
       {rows.length === 0 ? <Empty>{res.results.length ? 'No acceptable releases. Switch to “Show all” to see why each was rejected.' : 'No releases found. The release may not be out yet, or try alternate queries.'}</Empty> :
         <div className="panel"><div className="table-wrap"><table className="t"><thead><tr><th>Release</th><th>Indexer</th><th>Age</th><th>Size</th><th>Peers</th><th>Quality</th><th>Match</th><th /></tr></thead><tbody>
