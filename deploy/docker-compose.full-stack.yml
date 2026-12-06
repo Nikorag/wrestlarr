@@ -1,0 +1,45 @@
+# OPTIONAL: the whole ecosystem side by side (Wrestlarr + Prowlarr + qBittorrent, with Sonarr/Radarr for hybrid mode).
+# Wrestlarr itself does not need any of these. Delete the services you don't want.
+#
+#   docker compose -f deploy/docker-compose.full-stack.yml up -d
+#
+# Inside the compose network use service names as URLs:
+#   Prowlarr   http://prowlarr:9696         qBittorrent http://qbittorrent:8080
+#   Radarr     http://radarr:7878           Sonarr      http://sonarr:8989
+# In Prowlarr: Settings → Apps → + → "Radarr": Prowlarr Server http://prowlarr:9696, Radarr Server http://wrestlarr:6767,
+#              API Key = Wrestlarr's API key (Settings → General). This syncs your indexers to Wrestlarr.
+name: wrestlarr-stack
+x-common: &common
+  restart: unless-stopped
+  environment: &env { PUID: "${PUID:-1000}", PGID: "${PGID:-1000}", TZ: "${TZ:-UTC}" }
+services:
+  wrestlarr:
+    build: ..
+    image: wrestlarr:latest
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment: { TZ: "${TZ:-UTC}" }
+    ports: ["6767:6767"]
+    volumes: ["wrestlarr-config:/config", "${DATA_DIR:-./data}:/data"]
+  prowlarr:
+    <<: *common
+    image: lscr.io/linuxserver/prowlarr:latest
+    ports: ["9696:9696"]
+    volumes: ["prowlarr-config:/config"]
+  qbittorrent:
+    <<: *common
+    image: lscr.io/linuxserver/qbittorrent:latest
+    environment: { <<: *env, WEBUI_PORT: "8080" }
+    ports: ["8080:8080"]
+    volumes: ["qbittorrent-config:/config", "${DATA_DIR:-./data}:/data"]     # same /data path as Wrestlarr → hardlinks + no path mapping needed
+  radarr:
+    <<: *common
+    image: lscr.io/linuxserver/radarr:latest
+    ports: ["7878:7878"]
+    volumes: ["radarr-config:/config", "${DATA_DIR:-./data}:/data"]
+  sonarr:
+    <<: *common
+    image: lscr.io/linuxserver/sonarr:latest
+    ports: ["8989:8989"]
+    volumes: ["sonarr-config:/config", "${DATA_DIR:-./data}:/data"]
+volumes: { wrestlarr-config: {}, prowlarr-config: {}, qbittorrent-config: {}, radarr-config: {}, sonarr-config: {} }

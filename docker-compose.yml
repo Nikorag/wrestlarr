@@ -1,0 +1,36 @@
+# Wrestlarr on its own. No Sonarr, Radarr or Prowlarr required.
+# Add Prowlarr/qBittorrent/etc. in the UI (Settings) or see deploy/docker-compose.full-stack.yml.
+services:
+  wrestlarr:
+    image: wrestlarr:latest
+    build: .
+    container_name: wrestlarr
+    restart: unless-stopped
+    # Run as your media user so imported files have the right owner:  `id -u && id -g`
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ:-UTC}
+      WRESTLARR_LOG_LEVEL: ${WRESTLARR_LOG_LEVEL:-info}
+      # WRESTLARR_URL_BASE: /wrestlarr          # when served under a path prefix
+      # WRESTLARR_SECRET_KEY: change-me          # optional; otherwise a key file is generated in /config
+      # WRESTLARR__API_KEY: 0123456789abcdef0123456789abcdef   # optional: pin the API key
+    ports:
+      - "${WRESTLARR_PORT:-6767}:6767"
+    volumes:
+      - wrestlarr-config:/config                 # database, secret key; back this up
+      # Hardlinks only work inside ONE filesystem: mount a single parent folder that contains both your
+      # download client's download directory and your wrestling library, at the same path in every container.
+      - ${DATA_DIR:-./data}:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6767/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+volumes:
+  wrestlarr-config:

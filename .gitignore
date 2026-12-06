@@ -1,0 +1,27 @@
+# dependencies / build output
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# runtime state: databases, encryption keys, local config and media
+config/
+data/
+*.db
+*.db-shm
+*.db-wal
+secret.key
+
+# environment / secrets
+.env
+.env.*
+!.env.example
+
+# logs and OS/editor noise
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
