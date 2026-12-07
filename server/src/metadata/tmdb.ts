@@ -1,10 +1,13 @@
 import type { FetchLike } from '../services/context';
 import { normalizeText, tokenize } from '../parser/normalize';
 
-const API = 'https://api.themoviedb.org/3';
+const TMDB_API = 'https://api.themoviedb.org/3';
+const SKYHOOK_API = 'https://api.radarr.video/v1';
 export const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w500';
+const USER_AGENT = 'Wrestlarr/1.0 (+https://github.com/Nikorag/wrestlarr)';
 
-interface TmdbMovie { title?: string; original_title?: string; release_date?: string; poster_path?: string | null; popularity?: number }
+/** A movie-like search hit from any artwork source, normalised. */
+export interface PosterCandidate { title?: string; originalTitle?: string; year?: number | null; poster?: string | null }
 
 const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'ppv', 'ple', 'live', 'wrestling', 'presents']);
 const ids = (s: string) => tokenize(s).filter((t) => !STOP.has(t));
@@ -19,66 +22,92 @@ function f1(a: string[], b: string[]) {
 }
 
 /**
- * Pure: choose the best poster among TMDB movie results for an event, or null.
+ * Pure: choose the best poster among search hits for an event, or null.
  * Wrestling PPVs are usually filed as movies titled like "WWE Royal Rumble 2024". We require a strong title
- * match (same event number, same promotion when the title names one) and a release year within a year of the
- * event, so a different edition's artwork is never used.
+ * match (same event number) and a release year within a year of the event, so a different edition's
+ * artwork is never used. The exact year beats an adjacent one.
  */
-export function pickPoster(results: TmdbMovie[], promotion: string, eventName: string, eventDate?: string | null): string | null {
+export function pickPoster(results: PosterCandidate[], promotion: string, eventName: string, eventDate?: string | null): string | null {
   const year = eventDate ? Number(eventDate.slice(0, 4)) : null;
   const want = ids(`${promotion} ${eventName}`);
   const wantNoPromo = ids(eventName);
   const nums = (t: string[]) => t.filter((x) => /^\d{1,3}$/.test(x));
-  let best: { score: number; path: string } | null = null;
+  let best: { score: number; url: string } | null = null;
   for (const r of results) {
-    if (!r.poster_path) continue;
-    const titles = [r.title, r.original_title].filter(Boolean) as string[];
+    if (!r.poster) continue;
+    const titles = [r.title, r.originalTitle].filter(Boolean) as string[];
     if (!titles.length) continue;
     let score = 0;
     for (const t of titles) {
       const tt = ids(t);
       score = Math.max(score, f1(tt, want), f1(tt, wantNoPromo) * 0.95);
-      // a numbered event ("WrestleMania 42") must carry the same number
       const wn = nums(wantNoPromo), tn = nums(tt);
-      if (wn.length && tn.length && !wn.some((n) => tn.includes(n))) score = 0;
+      if (wn.length && tn.length && !wn.some((n) => tn.includes(n))) score = 0;   // a numbered event must carry the same number
     }
-    const ry = r.release_date ? Number(r.release_date.slice(0, 4)) : null;
+    const ry = r.year ?? null;
     if (year && ry && Math.abs(ry - year) > 1) continue;
     if (year && !ry) score *= 0.8;
-    if (year && ry && ry !== year) score *= 0.85;   // adjacent year only as a fallback (Dec/Jan events); the exact year wins
-    if (score >= 0.7 && (!best || score > best.score)) best = { score, path: r.poster_path };
+    if (year && ry && ry !== year) score *= 0.85;   // adjacent year only as a fallback (Dec/Jan events)
+    if (score >= 0.7 && (!best || score > best.score)) best = { score, url: r.poster };
   }
-  return best ? `${TMDB_IMAGE_BASE}${best.path}` : null;
+  return best ? best.url : null;
 }
 
-export class TmdbPosters {
-  constructor(private fetchImpl: FetchLike, private key: () => string) {}
-  get enabled() { return this.key().trim().length > 0; }
+export interface PosterSource { readonly id: string; search(query: string, year?: number): Promise<PosterCandidate[]> }
 
-  private async search(query: string, year?: number): Promise<TmdbMovie[]> {
+/** Radarr's hosted metadata proxy in front of TMDB: keyless. Unofficial use; failures just mean no artwork. */
+export class SkyHookSource implements PosterSource {
+  readonly id = 'skyhook';
+  constructor(private fetchImpl: FetchLike) {}
+  async search(query: string, year?: number): Promise<PosterCandidate[]> {
+    const qs = new URLSearchParams({ q: query }); if (year) qs.set('year', String(year));
+    const res = await this.fetchImpl(`${SKYHOOK_API}/search?${qs}`, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json', 'user-agent': USER_AGENT } });
+    if (!res.ok) throw new Error(`SkyHook HTTP ${res.status}`);
+    const body = (await res.json()) as any[];
+    if (!Array.isArray(body)) throw new Error('SkyHook returned an unexpected response');
+    return body.map((m) => {
+      const url: string | undefined = (m.Images ?? []).find((i: any) => i?.CoverType === 'Poster')?.Url;
+      return { title: m.Title, originalTitle: m.OriginalTitle, year: typeof m.Year === 'number' ? m.Year : null, poster: url ? url.replace('/t/p/original/', '/t/p/w500/') : null };
+    });
+  }
+}
+
+/** TMDB directly, with the user's own v3 key or v4 read-access token. */
+export class TmdbSource implements PosterSource {
+  readonly id = 'tmdb';
+  constructor(private fetchImpl: FetchLike, private key: () => string) {}
+  async search(query: string, year?: number): Promise<PosterCandidate[]> {
     const k = this.key().trim();
-    // v4 "read access tokens" are long JWTs sent as a bearer; v3 keys go in the query string
-    const bearer = k.length > 60;
+    const bearer = k.length > 60;   // v4 tokens are long JWTs sent as a bearer; v3 keys go in the query string
     const qs = new URLSearchParams({ query, include_adult: 'false', language: 'en-US' });
     if (year) qs.set('year', String(year));
     if (!bearer) qs.set('api_key', k);
-    const res = await this.fetchImpl(`${API}/search/movie?${qs}`, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json', ...(bearer ? { authorization: `Bearer ${k}` } : {}) } });
+    const res = await this.fetchImpl(`${TMDB_API}/search/movie?${qs}`, { signal: AbortSignal.timeout(12000), headers: { accept: 'application/json', ...(bearer ? { authorization: `Bearer ${k}` } : {}) } });
     if (res.status === 401) throw new Error('TMDB rejected the API key');
     if (!res.ok) throw new Error(`TMDB HTTP ${res.status}`);
-    const body = (await res.json()) as { results?: TmdbMovie[] };
-    return body.results ?? [];
+    const body = (await res.json()) as { results?: any[] };
+    return (body.results ?? []).map((r) => ({ title: r.title, originalTitle: r.original_title, year: r.release_date ? Number(String(r.release_date).slice(0, 4)) || null : null, poster: r.poster_path ? `${TMDB_IMAGE_BASE}${r.poster_path}` : null }));
   }
+}
 
-  /** Best-effort poster URL for an event; null if TMDB has nothing convincing. Throws only on auth/network problems. */
+/** Tries each source in order; a source that errors is skipped. Throws only if nothing was found and every source failed. */
+export class PosterFinder {
+  constructor(private sources: PosterSource[]) {}
+  get enabled() { return this.sources.length > 0; }
   async findPoster(promotion: string, eventName: string, eventDate?: string | null): Promise<string | null> {
-    if (!this.enabled) return null;
     const year = eventDate ? Number(eventDate.slice(0, 4)) : undefined;
-    const seen = new Set<string>();
-    for (const q of [`${promotion} ${eventName}`, eventName]) {
-      const nq = normalizeText(q); if (seen.has(nq)) continue; seen.add(nq);
-      const hit = pickPoster(await this.search(q), promotion, eventName, eventDate) ?? (year ? pickPoster(await this.search(q, year), promotion, eventName, eventDate) : null);
-      if (hit) return hit;
+    const errors: string[] = [];
+    for (const src of this.sources) {
+      try {
+        const seen = new Set<string>();
+        for (const q of [`${promotion} ${eventName}`, eventName]) {
+          const nq = normalizeText(q); if (seen.has(nq)) continue; seen.add(nq);
+          const hit = pickPoster(await src.search(q), promotion, eventName, eventDate) ?? (year ? pickPoster(await src.search(q, year), promotion, eventName, eventDate) : null);
+          if (hit) return hit;
+        }
+      } catch (e) { errors.push((e as Error).message); }
     }
+    if (errors.length && errors.length === this.sources.length) throw new Error(errors.join('; '));
     return null;
   }
 }

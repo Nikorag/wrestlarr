@@ -1,19 +1,24 @@
 import type { AppContext } from './context';
 import { getSetting } from './settings';
-import { TmdbPosters } from '../metadata/tmdb';
+import { PosterFinder, SkyHookSource, TmdbSource, type PosterSource } from '../metadata/tmdb';
 
 const RECHECK_MS = 7 * 86400000;
 const MAX_PER_RUN = 40;
 
 /**
- * Fill in artwork for events that have none, from TMDB (needs a TMDB key in Settings → Metadata).
+ * Fill in artwork for events that have none: first from Radarr's keyless SkyHook proxy (on by default), then from TMDB
+ * directly if a TMDB key is set in Settings → Metadata.
  * Never overrides a poster that a provider or the user set; misses are remembered for a week.
  */
 export async function fillMissingPosters(ctx: AppContext, promotionId?: string) {
   const out = { checked: 0, found: 0, error: null as string | null };
-  const key = (getSetting(ctx, 'metadata') as { tmdbApiKey?: string }).tmdbApiKey ?? '';
-  if (!key.trim()) return out;
-  const tmdb = new TmdbPosters((...a) => ctx.fetch(...a), () => key);
+  const md = getSetting(ctx, 'metadata') as { tmdbApiKey?: string; skyHookPosters?: boolean };
+  const key = md.tmdbApiKey ?? '';
+  const sources: PosterSource[] = [];
+  if (md.skyHookPosters !== false) sources.push(new SkyHookSource((...a) => ctx.fetch(...a)));
+  if (key.trim()) sources.push(new TmdbSource((...a) => ctx.fetch(...a), () => key));
+  if (!sources.length) return out;
+  const tmdb = new PosterFinder(sources);
   const cutoff = new Date(ctx.clock().getTime() - RECHECK_MS).toISOString();
   const rows = ctx.db.all<any>(
     `SELECT e.id, e.name, e.event_date, e.locked_fields, p.name promotion FROM events e JOIN promotions p ON p.id = e.promotion_id
@@ -28,7 +33,7 @@ export async function fillMissingPosters(ctx: AppContext, promotionId?: string) 
       if (url) out.found++;
     } catch (e) {
       out.error = (e as Error).message;       // auth/network: stop, and retry next time (don't mark as checked)
-      ctx.log.warn('TMDB poster lookup failed', { error: out.error });
+      ctx.log.warn('poster lookup failed', { error: out.error });
       break;
     }
   }

@@ -17,6 +17,7 @@ export function testCtx(over: Partial<AppContext> = {}): AppContext {
   migrate(db);
   const dir = tmpDir();
   const config = loadConfig({ WRESTLARR_CONFIG_DIR: dir, WRESTLARR_DISABLE_SCHEDULER: '1' } as any);
+  db.run('INSERT INTO settings (key, value) VALUES (?, ?)', 'metadata', JSON.stringify({ skyHookPosters: false }));   // tests never reach the network for artwork
   return {
     db, config, secrets: new SecretBox(Buffer.alloc(32, 7)), log: createLogger('test'), fetch: (() => { throw new Error('network disabled in tests'); }) as any,
     clock: () => new Date('2026-04-20T12:00:00Z'), metadata: [], ...over,
