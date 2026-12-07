@@ -136,3 +136,15 @@ describe('quality profiles', () => {
     expect(isUpgrade({ resolution: 720 }, { resolution: 1080 }, normalizeProfile({ upgradesAllowed: false })).upgrade).toBe(false);
   });
 });
+
+describe('platform tags', () => {
+  it('does not penalise a streaming-platform tag like MyAEW', () => {
+    const aew = ['AEW', 'All Elite Wrestling'];
+    const e = ev({ id: 'fg', name: 'Full Gear', promotionNames: aew, eventDate: '2026-11-21' });
+    const [m] = matchRelease(parseRelease('AEW Full Gear 2026 MyAEW 720p WEB H264-XWT [TJET]'), [e]);
+    expect(m.signals.find((s) => s.name === 'name')!.value).toBe(1);
+    expect(m.decision).toBe('auto');
+    const other = ev({ id: 'x', name: 'Full Gear', promotionNames: aew, eventDate: '2025-11-22' });
+    expect(matchRelease(parseRelease('AEW Full Gear 2026 MyAEW 720p WEB H264-XWT'), [other])[0].decision).toBe('rejected');
+  });
+});

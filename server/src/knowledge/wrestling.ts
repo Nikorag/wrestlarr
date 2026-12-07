@@ -16,6 +16,8 @@ export const DEFAULT_ABBREVIATIONS: Record<string, string> = {
 export const STOPWORDS = new Set([
   'the', 'a', 'an', 'of', 'and', 'in', 'at', 'on', 'ppv', 'live', 'premium', 'event', 'presents', 'show', 'full',
   'wrestling', 'pay', 'per', 'view', 'ple', 'special', 'part', 'night', 'vs', 'v',
+  // streaming platform / network tags: where it aired, not which event it is
+  'myaew', 'peacock', 'netflix', 'espn', 'hbomax', 'wwenetwork', 'fite',
 ]);
 
 /** Promotion tokens commonly found at the start of scene titles. */
