@@ -92,6 +92,15 @@ describe('Scenario A: native standalone pipeline', () => {
     expect(by('HEEL').match.signals.find((s) => s.name === 'name')!.value).toBeGreaterThan(0.9);
   });
 
+  it('fetches the torrent itself when Prowlarr puts an http link in magnetUrl (client never fetches URLs)', async () => {
+    env.prowlarrReleases = [good];
+    const res = await searchReleases(ctx, eventId);
+    ctx.db.run("UPDATE releases SET magnet_url = download_url WHERE id = ?", res.results[0].id);
+    await grabRelease(ctx, eventId, res.results[0].id);
+    expect(env.qbBodies[0]).not.toMatch(/name="urls"/);          // sent as an uploaded file, not a URL for qBittorrent to fetch
+    expect(env.qbBodies[0]).toContain('d8:announce');
+  });
+
   it('never double-grabs: open acquisition and torrent hash are guarded', async () => {
     env.prowlarrReleases = [good, { guid: 'g8', title: 'WWE.WrestleMania.42.2026.1080p.WEB.x265-OTHER' }];
     const res = await searchReleases(ctx, eventId);

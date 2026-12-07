@@ -40,7 +40,7 @@ export const DEFAULTS = {
   search: { delayHoursAfterEvent: 4, retryHours: [1, 3, 6, 12, 24, 48, 96, 168], maxAutoSearchesPerRun: 20, rejectAmbiguous: true } as SearchSettings,
   acquisition: { mode: 'native', defaultOwner: 'native', weeklyExternalTarget: 'sonarr', standaloneExternalTarget: 'radarr', handoffMethod: 'search', importExternalFiles: 'link', handoffTimeoutDays: 7 } as AcquisitionSettings,
   matching: DEFAULT_MATCH_SETTINGS,
-  metadata: { enabledProviders: ['catalogue', 'thesportsdb', 'wikipedia'], refreshHours: 12, theSportsDbKey: '123' },
+  metadata: { enabledProviders: ['catalogue', 'thesportsdb', 'wikipedia'], refreshHours: 12, theSportsDbKey: '123', tmdbApiKey: '' },
   notifications: { upcomingDaysAhead: 2 },
 };
 export type SettingKey = keyof typeof DEFAULTS;

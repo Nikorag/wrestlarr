@@ -24,6 +24,7 @@ export class Env {
   qbUp = true; qbPass = 'adminadmin';
   qbItems = new Map<string, { hash: string; name: string; state: string; progress: number; size: number; content_path: string; category: string }>();
   qbAdds: { category: string }[] = [];
+  qbBodies: string[] = [];
   nextHash = TORRENT_HASH;
 
   async start() {
@@ -84,7 +85,7 @@ export class Env {
       if (p === '/api/v2/torrents/categories') return this.json(res, {});
       if (p === '/api/v2/torrents/add') {
         const cat = body.toString('latin1').match(/name="category"\r\n\r\n([^\r]*)/)?.[1] ?? '';
-        this.qbAdds.push({ category: cat });
+        this.qbAdds.push({ category: cat }); this.qbBodies.push(body.toString('latin1'));
         const h = body.includes(Buffer.from('d8:announce')) ? this.nextHash : (body.toString('latin1').match(/btih:([0-9a-fA-F]{40})/)?.[1]?.toLowerCase() ?? this.nextHash);
         this.qbItems.set(h, { hash: h, name: 'item', state: 'downloading', progress: 0.1, size: 3e9, content_path: '', category: cat || 'wrestlarr' });
         res.writeHead(200); return res.end('Ok.');

@@ -90,9 +90,11 @@ export async function grabRelease(ctx: AppContext, eventId: string, releaseId: s
   let itemId: string;
   try {
     const req: any = { title: rel.title, category: client.category, infoHash: rel.info_hash ?? undefined };
-    if (rel.magnet_url) req.magnetUrl = rel.magnet_url;
+    // Prowlarr sometimes puts an http(s) proxy link in magnetUrl. Only a real magnet: URI may be handed to the client as-is;
+    // anything else is fetched here, so the client never has to reach (or be allowed through a VPN to) the indexer/Prowlarr itself.
+    if (rel.magnet_url?.startsWith('magnet:')) req.magnetUrl = rel.magnet_url;
     else {
-      const p = await fetchPayload(ctx, rel.download_url);
+      const p = await fetchPayload(ctx, rel.download_url || rel.magnet_url);
       if (p.magnet) req.magnetUrl = p.magnet;
       else {
         req.file = p.file;

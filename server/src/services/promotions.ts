@@ -1,4 +1,5 @@
 import { j, now, parseJson, uuid } from '../core/db';
+import { fillMissingPosters } from './posters';
 import { CONTENT_TYPES, type ContentType } from '../domain/types';
 import { normalizeText, slugify } from '../parser/normalize';
 import type { AppContext } from './context';
@@ -267,6 +268,7 @@ export async function discoverEvents(ctx: AppContext, promotionId: string) {
     const out = upsertEventFromProvider(ctx, row.id, r);
     summary[out.action]++;
   }
+  try { await fillMissingPosters(ctx, promotionId); } catch (e) { ctx.log.warn('poster lookup failed', { error: (e as Error).message }); }
   ctx.db.run('UPDATE promotions SET metadata_refreshed_at = ? WHERE id = ?', now(), promotionId);
   if (summary.created || summary.updated || summary.merged) logActivity(ctx, { type: 'event.discovery', entityType: 'promotion', entityId: promotionId, message: `Event discovery for ${row.name}: ${summary.created} new, ${summary.updated} updated, ${summary.merged} merged` });
   return summary;
