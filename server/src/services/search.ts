@@ -8,7 +8,7 @@ import type { AppContext } from './context';
 import { eventMatchView, getEventRow } from './events';
 import { prowlarrClient, torznabClient } from './integrations';
 import { resolveProfile } from './profiles';
-import { getMatchSettings } from './settings';
+import { getMatchSettings, getSetting } from './settings';
 
 export class SearchUnavailable extends Error { constructor(msg: string, public sources: SourceStatus[]) { super(msg); } }
 export interface SourceStatus { source: string; query: string; count: number; error?: string; ms?: number }
@@ -82,7 +82,7 @@ export async function fetchCandidates(ctx: AppContext, queries: string[], opts: 
       for (const x of r.rs) add({ guid: x.guid, title: x.title, indexer: x.indexer, indexerId: x.indexerId, source: 'prowlarr', protocol: x.protocol === 'usenet' ? 'usenet' : 'torrent', size: x.size ?? null, seeders: x.seeders ?? null, leechers: x.leechers ?? null, publishDate: x.publishDate ?? null, downloadUrl: x.downloadUrl ?? null, magnetUrl: x.magnetUrl ?? null, infoUrl: x.infoUrl ?? null, infoHash: x.infoHash?.toLowerCase() ?? null });
     }
   } else {
-    // No Prowlarr connection: use Torznab/Newznab indexers (including those Prowlarr synced to us as a "Radarr" app).
+    // No Prowlarr connection: use Torznab/Newznab indexers (including those Prowlarr synced to us).
     const rows = ctx.db.all<any>(`SELECT * FROM indexer_integrations WHERE enabled = 1 AND kind IN ('torznab','newznab') AND ${opts.interactive ? 'enable_interactive' : 'enable_automatic'} = 1 ORDER BY priority, id`)
       .filter((r) => !opts.indexerIds?.length || opts.indexerIds.includes(r.id));
     configured += rows.length;
@@ -127,9 +127,11 @@ export function buildViews(ctx: AppContext, target: any, profile: ProfileConfig,
   const matchEvents = events.map((e) => eventMatchView(ctx, e));
   const names = new Map(events.map((e) => [e.id, e.name as string]));
   const existing = existingBestQuality(ctx, target.id);
-  const open = ctx.db.get<any>("SELECT id FROM acquisitions WHERE event_id = ? AND state IN ('searching','grabbed','downloading','importing','handed-off')", target.id);
+  const open = ctx.db.get<any>("SELECT id FROM acquisitions WHERE event_id = ? AND state IN ('searching','grabbed','downloading','importing')", target.id);
   const failed = failedReleaseIds(ctx, target.id);
   const nowMs = ctx.clock().getTime();
+  const globalMax = getSetting(ctx, 'storage').maxSizeGB;
+  const maxBytes = globalMax ? globalMax * 1024 ** 3 : null;
   const views: ReleaseView[] = [];
   for (const c of candidates) {
     const parsed = parseRelease(c.title);
@@ -144,6 +146,7 @@ export function buildViews(ctx: AppContext, target: any, profile: ProfileConfig,
       ON CONFLICT(release_id,event_id) DO UPDATE SET confidence=excluded.confidence, signals=excluded.signals, decision=excluded.decision`, releaseId, target.id, forTarget.confidence, j({ signals: forTarget.signals, vetoes: forTarget.vetoes }), forTarget.decision, now());
     const ev = evaluateRelease(c, parsed, profile, nowMs);
     const rej = [...ev.rejections];
+    if (maxBytes != null && c.size != null && c.size > maxBytes) rej.push(globalSizeRejection(c.size, globalMax!));
     const manual = prev?.overridden_by ? ctx.db.get<any>('SELECT decision FROM release_matches WHERE release_id = ? AND event_id = ?', releaseId, target.id) : null;
     const decision = manual?.decision === 'manual' ? 'auto' : forTarget.decision;
     if (decision === 'rejected') rej.push({ code: 'unmatched', message: `Release does not look like "${target.name}" (confidence ${(forTarget.confidence * 100).toFixed(0)}%${forTarget.vetoes.length ? `; ${forTarget.vetoes.join(', ')}` : ''})`, detail: { vetoes: forTarget.vetoes }, action: 'If this is the right release, use "Match manually" to override.' });
@@ -166,6 +169,10 @@ export function buildViews(ctx: AppContext, target: any, profile: ProfileConfig,
     });
   }
   return views.sort((a, b) => Number(b.acceptable) - Number(a.acceptable) || b.score - a.score || (b.seeders ?? 0) - (a.seeders ?? 0));
+}
+
+export function globalSizeRejection(size: number, maxGB: number): Rejection {
+  return { code: 'size_max', message: `${(size / 1024 ** 3).toFixed(2)} GB exceeds the global maximum size of ${maxGB} GB`, detail: { sizeGB: size / 1024 ** 3, maximumGB: maxGB }, action: 'Raise the global max size under Settings → Storage.' };
 }
 
 export async function searchReleases(ctx: AppContext, eventId: string, opts: { queries?: string[]; indexerIds?: number[]; interactive?: boolean; upgrade?: boolean } = {}) {

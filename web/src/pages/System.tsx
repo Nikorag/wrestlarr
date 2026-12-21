@@ -14,7 +14,7 @@ export function StatusPage() {
   </Page>;
 }
 
-const KIND: Record<string, string> = { 'Download monitor': 'sync-downloads', 'Automatic search': 'auto-search', 'Upgrade search': 'upgrade-search', 'Status refresh': 'refresh-statuses', 'External sync': 'sync-external', 'File check': 'check-files', 'Upcoming notices': 'notify-upcoming', Cleanup: 'cleanup' };
+const KIND: Record<string, string> = { 'Download monitor': 'sync-downloads', 'Automatic search': 'auto-search', 'Upgrade search': 'upgrade-search', 'Status refresh': 'refresh-statuses', 'File check': 'check-files', 'Upcoming notices': 'notify-upcoming', Cleanup: 'cleanup' };
 const jobTone = (s: string) => s === 'succeeded' || s === 'done' ? 'acquired' : s === 'dead' || s === 'failed' ? 'failed' : s === 'running' ? 'downloading' : 'upcoming';
 
 export function TasksPage() {

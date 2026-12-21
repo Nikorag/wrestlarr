@@ -13,7 +13,6 @@ import type { AppContext } from '../services/context';
 import * as dl from '../services/downloads';
 import { HttpError, badRequest, notFound } from '../services/errors';
 import * as ev from '../services/events';
-import * as ext from '../services/external';
 import * as integ from '../services/integrations';
 import * as lib from '../services/library';
 import * as prof from '../services/profiles';
@@ -32,7 +31,6 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext) {
   /* ---------------------------------------------------------------- system */
   app.get(`${A}/system/status`, async () => ({
     appName: 'Wrestlarr', version: process.env.WRESTLARR_VERSION ?? '0.1.0', apiVersion: 'v1', runtime: `node ${process.version}`, database: 'sqlite', startTime: startedAt, urlBase: ctx.config.urlBase,
-    mode: getSetting(ctx, 'acquisition').mode,
   }));
   app.get(`${A}/system/health`, async () => systemHealth(ctx));
   app.get(`${A}/system/jobs`, async () => jobStats(ctx));
@@ -48,9 +46,8 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext) {
     const k = (req.params as any).key as SettingKey; if (!(k in DEFAULTS)) throw notFound('Setting');
     const body = (req.body ?? {}) as Record<string, any>;
     if (k === 'naming') parse(z.object({ importMode: z.enum(['hardlink', 'copy', 'move']).optional(), folderFormat: z.string().min(1).optional(), fileFormat: z.string().min(1).optional(), minFileSizeMB: z.number().min(0).optional() }).passthrough(), body);
-    if (k === 'acquisition') parse(z.object({ mode: z.enum(['native', 'external', 'hybrid']).optional(), defaultOwner: z.enum(['native', 'sonarr', 'radarr']).optional() }).passthrough(), body);
+    if (k === 'storage') parse(z.object({ maxSizeGB: z.number().positive().nullable().optional(), churnDays: z.number().int().min(0).optional() }).strict(), body);
     const r = setSetting(ctx, k, body as any);
-    if (k === 'acquisition') ev.refreshAllEventStatuses(ctx);
     return r;
   });
 
@@ -65,7 +62,7 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.put(`${A}/promotions/:id`, async (req) => promo.updatePromotion(ctx, (req.params as any).id, (req.body ?? {}) as any));
   app.delete(`${A}/promotions/:id`, async (req) => promo.removePromotion(ctx, (req.params as any).id));
   app.get(`${A}/promotions/:id/monitoring`, async (req) => promo.getMonitoring(ctx, (req.params as any).id));
-  app.put(`${A}/promotions/:id/monitoring`, async (req) => { const id = (req.params as any).id; promo.setMonitoring(ctx, id, parse(z.array(z.object({ contentType: z.enum(['ppv', 'weekly', 'house', 'tournament', 'special']), enabled: z.boolean().optional(), scope: z.enum(['all', 'selected']).optional(), selected: z.array(z.string()).optional(), profileId: z.string().nullable().optional(), acquisitionOwner: z.enum(['native', 'sonarr', 'radarr']).nullable().optional() })), req.body) as any); return promo.getMonitoring(ctx, id); });
+  app.put(`${A}/promotions/:id/monitoring`, async (req) => { const id = (req.params as any).id; promo.setMonitoring(ctx, id, parse(z.array(z.object({ contentType: z.enum(['ppv', 'weekly', 'house', 'tournament', 'special']), enabled: z.boolean().optional(), scope: z.enum(['all', 'selected']).optional(), selected: z.array(z.string()).optional(), profileId: z.string().nullable().optional() })), req.body) as any); return promo.getMonitoring(ctx, id); });
   app.post(`${A}/promotions/:id/refresh`, async (req) => promo.refreshPromotionMetadata(ctx, (req.params as any).id));
   app.post(`${A}/promotions/:id/discover`, async (req) => promo.discoverEvents(ctx, (req.params as any).id));
   app.post(`${A}/promotions/:id/search-missing`, async (req) => {
@@ -109,10 +106,6 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post(`${A}/events/:id/ignore`, setStatus('ignored'));
   app.post(`${A}/events/:id/not-wanted`, setStatus('not-wanted'));
   app.post(`${A}/events/:id/restore`, async (req) => { const id = (req.params as any).id; ctx.db.run("UPDATE events SET acquisition_status = 'missing' WHERE id = ? AND acquisition_status IN ('ignored','not-wanted')", id); ev.refreshEventStatus(ctx, id); return ev.presentEvent(ctx, ev.getEventRow(ctx, id), { detail: true }); });
-  app.get(`${A}/events/:id/links/suggest`, async (req) => { const q = req.query as any; return ext.suggestLinks(ctx, (req.params as any).id, idNum(q.appId), q.term); });
-  app.post(`${A}/events/:id/links`, async (req, reply) => { const b = parse(z.object({ applicationId: z.number(), externalType: z.string(), externalId: z.union([z.string(), z.number()]).transform(String), title: z.string().optional(), path: z.string().optional() }), req.body); ext.linkEvent(ctx, (req.params as any).id, b.applicationId, b); reply.code(201); return { ok: true }; });
-  app.delete(`${A}/links/:id`, async (req) => { ext.unlinkEvent(ctx, idNum((req.params as any).id)); return { ok: true }; });
-  app.post(`${A}/events/:id/handoff`, async (req) => ext.handoffEvent(ctx, (req.params as any).id, { appId: (req.body as any)?.applicationId }));
 
   /* ---------------------------------------------------------------- calendar / wanted / dashboard */
   app.get(`${A}/calendar`, async (req) => { const q = req.query as any; if (!q.start || !q.end) throw badRequest('start and end are required (YYYY-MM-DD)'); return ev.queryEvents(ctx, { from: q.start, to: q.end, promotionId: q.promotionId, types: csv(q.types), statuses: csv(q.statuses), limit: 1000, includeUndated: false }).records; });
@@ -167,13 +160,6 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext) {
     try { return (await c.search({ query: b.query, indexerIds: b.indexerIds })).map((r) => ({ ...r, parsed: parseRelease(r.title) })); } catch (e) { throw new HttpError(e instanceof ProwlarrError ? 502 : 500, (e as Error).message, 'prowlarr_unavailable'); }
   });
 
-  /* ---------------------------------------------------------------- external apps */
-  app.get(`${A}/externalapps`, async () => integ.listApps(ctx));
-  app.post(`${A}/externalapps`, async (req, reply) => { const a = integ.saveApp(ctx, req.body as any); reply.code(201); return a; });
-  app.post(`${A}/externalapps/test`, async (req) => ext.testApp(ctx, req.body as any));
-  app.put(`${A}/externalapps/:id`, async (req) => integ.saveApp(ctx, { ...(req.body as any), id: idNum((req.params as any).id) }));
-  app.delete(`${A}/externalapps/:id`, async (req) => { integ.deleteApp(ctx, idNum((req.params as any).id)); return { ok: true }; });
-
   /* ---------------------------------------------------------------- library */
   app.get(`${A}/rootfolders`, async () => lib.listRoots(ctx));
   app.post(`${A}/rootfolders`, async (req, reply) => { const b = parse(z.object({ path: z.string().min(1), name: z.string().optional() }), req.body); const r = lib.addRoot(ctx, b.path, b.name); reply.code(201); return r; });
@@ -182,6 +168,8 @@ export function registerRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get(`${A}/library/files`, async (req) => { const q = req.query as any; return ctx.db.all<any>(`SELECT m.*, e.name event_name, e.event_date, p.name promotion_name, p.id promotion_id FROM media_files m JOIN events e ON e.id = m.event_id JOIN promotions p ON p.id = e.promotion_id ${q.promotionId ? 'WHERE p.id = ?' : ''} ORDER BY m.imported_at DESC LIMIT ?`, ...(q.promotionId ? [q.promotionId] : []), Number(q.limit ?? 200)).map((f) => ({ ...presentFile(f), eventName: f.event_name, eventDate: f.event_date, promotionName: f.promotion_name, promotionId: f.promotion_id })); });
   app.get(`${A}/library/unmapped`, async () => lib.scanLibrary(ctx));
   app.get(`${A}/library/browse`, async (req) => lib.browse(String((req.query as any).path ?? '/')));
+  app.get(`${A}/library/churn/preview`, async () => lib.churnOldEvents(ctx, { dryRun: true }));
+  app.post(`${A}/library/churn`, async () => lib.churnOldEvents(ctx));
   app.post(`${A}/library/check`, async () => lib.checkMissingFiles(ctx));
   app.delete(`${A}/mediafiles/:id`, async (req) => {
     const id = (req.params as any).id; const f = ctx.db.get<any>('SELECT * FROM media_files WHERE id = ?', id); if (!f) throw notFound('File');
@@ -215,7 +203,6 @@ export async function systemHealth(ctx: AppContext) {
   const clients = integ.listClients(ctx).filter((c) => c.enabled);
   if (!clients.length) out.push({ source: 'Download clients', type: 'warning', message: 'No download client configured' });
   for (const c of clients) checks.push((async () => { const raw = integ.rawClient(ctx, c.id); const r = await integ.adapterFor(ctx, { type: raw.type, category: raw.category, cfg: raw.cfg }).test().catch((e) => ({ ok: false, message: (e as Error).message })); out.push({ source: c.name, type: r.ok ? 'ok' : 'error', message: r.ok ? `Connected${(r as any).version ? ` (${(r as any).version})` : ''}` : (r as any).message }); })());
-  for (const a of integ.listApps(ctx).filter((x) => x.enabled)) checks.push(ext.testApp(ctx, { id: a.id, kind: a.kind as any, config: a.config }).then((r) => { out.push({ source: a.name, type: r.ok ? 'ok' : 'error', message: r.message }); }));
   await Promise.all(checks);
   const stuck = ctx.db.get<any>("SELECT COUNT(*) n FROM downloads WHERE state = 'import-failed'")!.n;
   if (stuck) out.push({ source: 'Import', type: 'error', message: `${stuck} download(s) failed to import` });

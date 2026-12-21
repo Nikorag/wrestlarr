@@ -7,24 +7,12 @@ import { HttpError, conflict, notFound } from './errors';
 import { getEventRow, isEventMonitored, refreshEventStatus, searchableAfter } from './events';
 import { adapterFor, listClients, pickClient, prowlarrClient } from './integrations';
 import { resolveProfile } from './profiles';
-import { SearchUnavailable, existingBestQuality, releaseRow, searchReleases, type ReleaseView } from './search';
+import { SearchUnavailable, existingBestQuality, globalSizeRejection, releaseRow, searchReleases, type ReleaseView } from './search';
 import { getSetting } from './settings';
 import { isUpgrade } from '../quality/profile';
 import { parseRelease } from '../parser/release-parser';
 
-const OPEN_STATES = ['searching', 'grabbed', 'downloading', 'importing', 'handed-off'];
-
-/** Who is responsible for acquiring this event? event → promotion content-type → promotion → global. */
-export function resolveOwner(ctx: AppContext, ev: any): 'native' | 'sonarr' | 'radarr' {
-  const content = ({ ppv: 'ppv', weekly_tv: 'weekly', house_show: 'house', tournament: 'tournament', special: 'special' } as any)[ev.event_type] ?? 'special';
-  const cfg = ctx.db.get<any>('SELECT acquisition_owner FROM promotion_monitoring_configs WHERE promotion_id = ? AND content_type = ?', ev.promotion_id, content);
-  const promo = ctx.db.get<any>('SELECT acquisition_owner FROM promotions WHERE id = ?', ev.promotion_id);
-  const acq = getSetting(ctx, 'acquisition');
-  const pick = ev.acquisition_owner ?? cfg?.acquisition_owner ?? promo?.acquisition_owner ?? null;
-  const owner = (pick ?? (acq.mode === 'external' ? acq.defaultOwner : 'native')) as string;
-  if (acq.mode === 'native') return 'native';             // native mode: external integrations never own acquisition
-  return (['native', 'sonarr', 'radarr'].includes(owner) ? owner : 'native') as 'native' | 'sonarr' | 'radarr';
-}
+const OPEN_STATES = ['searching', 'grabbed', 'downloading', 'importing'];
 
 export function openAcquisition(ctx: AppContext, eventId: string) {
   return ctx.db.get<any>(`SELECT * FROM acquisitions WHERE event_id = ? AND state IN (${OPEN_STATES.map(() => '?').join(',')})`, eventId, ...OPEN_STATES);
@@ -54,18 +42,22 @@ export interface GrabOptions { clientId?: number; manual?: boolean; forceMatch?:
 /**
  * Send one release to a download client and bind it to an event.
  * Guarantees: at most one open acquisition per event (DB-enforced), no second download of the same
- * torrent hash, and no native grab while an external application owns an open acquisition.
+ * torrent hash,).
  */
 export async function grabRelease(ctx: AppContext, eventId: string, releaseId: string, opts: GrabOptions = {}) {
   const ev = getEventRow(ctx, eventId);
   const rel = releaseRow(ctx, releaseId);
   if (!rel) throw notFound('Release');
   if (!rel.download_url && !rel.magnet_url) throw new HttpError(422, 'This release has no download link', 'not_downloadable');
+  const maxGB = getSetting(ctx, 'storage').maxSizeGB;
+  if (!opts.manual && maxGB && rel.size != null && rel.size > maxGB * 1024 ** 3) {
+    const rej = globalSizeRejection(rel.size, maxGB);
+    recordAttempt(ctx, { eventId, owner: 'native', kind: 'grab', status: 'failed', releaseId, message: rej.message, rejections: [rej] });
+    throw new HttpError(422, rej.message, 'size_max');
+  }
   const profile = resolveProfile(ctx, ev);
-  const owner = resolveOwner(ctx, ev);
   const acqOwner: AcquisitionOwner = opts.manual ? 'manual' : 'native';
 
-  if (!opts.manual && owner !== 'native') throw conflict(`${owner} is responsible for this event; Wrestlarr will not download it natively`, { owner });
   const open = openAcquisition(ctx, eventId);
   if (open) throw conflict(`An acquisition is already in progress for this event (${open.state}, owner ${open.owner})`, { acquisitionId: open.id, owner: open.owner });
 
@@ -148,8 +140,6 @@ export async function autoSearchEvent(ctx: AppContext, eventId: string, opts: { 
   const ev = getEventRow(ctx, eventId);
   if (!opts.force && !isEventMonitored(ctx, ev)) return { outcome: 'skipped', detail: 'not monitored' };
   if (ev.acquisition_status === 'ignored' || ev.acquisition_status === 'not-wanted' || ev.status === 'cancelled') return { outcome: 'skipped', detail: ev.acquisition_status };
-  const owner = resolveOwner(ctx, ev);
-  if (owner !== 'native') return { outcome: 'skipped', detail: `handled by ${owner}` };
   if (openAcquisition(ctx, eventId)) return { outcome: 'skipped', detail: 'acquisition in progress' };
   const after = searchableAfter(ctx, ev);
   if (!opts.force && (!after || after.getTime() > ctx.clock().getTime())) return { outcome: 'skipped', detail: 'not yet released' };
@@ -202,7 +192,7 @@ export function nextSearchAt(ctx: AppContext, ev: any): Date | null {
   const first = searchableAfter(ctx, ev);
   if (!first) return null;
   const s = getSetting(ctx, 'search');
-  const row = ctx.db.get<any>("SELECT COUNT(*) n, MAX(created_at) last FROM acquisition_attempts WHERE event_id = ? AND kind IN ('search','handoff') AND status != 'pending'", ev.id)!;
+  const row = ctx.db.get<any>("SELECT COUNT(*) n, MAX(created_at) last FROM acquisition_attempts WHERE event_id = ? AND kind = 'search' AND status != 'pending'", ev.id)!;
   if (!row.n) return first;
   const hours = s.retryHours[Math.min(row.n - 1, s.retryHours.length - 1)];
   return new Date(Math.max(first.getTime(), Date.parse(row.last) + hours * 3600000));
@@ -211,7 +201,6 @@ export function nextSearchAt(ctx: AppContext, ev: any): Date | null {
 export async function runAutoSearch(ctx: AppContext): Promise<{ searched: number; grabbed: number }> {
   const max = getSetting(ctx, 'search').maxAutoSearchesPerRun;
   const due = ctx.db.all<any>("SELECT * FROM events WHERE acquisition_status IN ('missing','failed') ORDER BY event_date DESC").filter((e) => {
-    if (resolveOwner(ctx, e) !== 'native') return false;     // externally-owned events are handled by handoffDue()
     const n = nextSearchAt(ctx, e); return n && n.getTime() <= ctx.clock().getTime();
   }).slice(0, max);
   let grabbed = 0;
@@ -269,7 +258,6 @@ export interface Finding { severity: 'info' | 'warning' | 'error'; code: string;
 export async function diagnoseEvent(ctx: AppContext, eventId: string, opts: { live?: boolean } = {}) {
   const ev = getEventRow(ctx, eventId);
   const f: Finding[] = [];
-  const owner = resolveOwner(ctx, ev);
   const profile = resolveProfile(ctx, ev);
   const files = ctx.db.get<any>('SELECT COUNT(*) n FROM media_files WHERE event_id = ? AND missing = 0', eventId)!.n;
   if (files) f.push({ severity: 'info', code: 'acquired', message: `Event already has ${files} file(s)` });
@@ -280,7 +268,6 @@ export async function diagnoseEvent(ctx: AppContext, eventId: string, opts: { li
   const after = searchableAfter(ctx, ev);
   if (!after) f.push({ severity: 'info', code: 'no_date', message: 'Event has no confirmed date yet; automatic search starts after the date is known' });
   else if (after.getTime() > ctx.clock().getTime()) f.push({ severity: 'info', code: 'not_yet', message: `Too early to search; first automatic search is due ${after.toISOString()}` });
-  if (owner !== 'native') f.push({ severity: 'info', code: 'owner_conflict', message: `Acquisition for this event is owned by ${owner}; Wrestlarr will not search or download it natively`, action: 'Change the acquisition owner on the event or promotion to Native if you want Wrestlarr to handle it.' });
 
   const indexers = ctx.db.all<any>('SELECT * FROM indexer_integrations WHERE enabled = 1');
   if (!indexers.length) f.push({ severity: 'error', code: 'no_indexers', message: 'No indexers are configured', action: 'Add Prowlarr under Settings → Indexers.' });
@@ -309,6 +296,6 @@ export async function diagnoseEvent(ctx: AppContext, eventId: string, opts: { li
   if (dl?.state === 'import-failed') f.push({ severity: 'error', code: 'import_failed', message: `Last import failed: ${dl.error}`, action: 'Check remote path mappings and folder permissions, then retry the import.' });
   if (dl?.state === 'failed') f.push({ severity: 'error', code: 'download_failed', message: `Last download failed: ${dl.error ?? 'unknown error'}`, action: 'Retry acquisition; the failed release is skipped automatically.' });
   if (!f.length) f.push({ severity: 'info', code: 'nothing_wrong', message: 'No problems detected. Automatic search will run on its schedule.' });
-  return { eventId, status: ev.acquisition_status, owner, profile: { id: profile.id, name: profile.name, source: profile.source }, nextSearchAt: nextSearchAt(ctx, ev)?.toISOString() ?? null, findings: f, recentAttempts: attempts.map((a) => ({ id: a.id, kind: a.kind, status: a.status, owner: a.owner, message: a.message, rejections: parseJson(a.rejections, []), createdAt: a.created_at })) };
+  return { eventId, status: ev.acquisition_status, profile: { id: profile.id, name: profile.name, source: profile.source }, nextSearchAt: nextSearchAt(ctx, ev)?.toISOString() ?? null, findings: f, recentAttempts: attempts.map((a) => ({ id: a.id, kind: a.kind, status: a.status, owner: a.owner, message: a.message, rejections: parseJson(a.rejections, []), createdAt: a.created_at })) };
 }
 void parseRelease;

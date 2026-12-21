@@ -20,14 +20,9 @@ export interface SearchSettings {
   rejectAmbiguous: boolean;
 }
 
-export interface AcquisitionSettings {
-  mode: 'native' | 'external' | 'hybrid';   // global integration mode
-  defaultOwner: 'native' | 'sonarr' | 'radarr';
-  weeklyExternalTarget: 'sonarr' | 'radarr';
-  standaloneExternalTarget: 'radarr' | 'sonarr';
-  handoffMethod: 'search' | 'push';           // search: ask the app to search; push: Wrestlarr finds the release and pushes it
-  importExternalFiles: 'link' | 'import';     // link: track the app's file in place; import: also bring it into Wrestlarr's library
-  handoffTimeoutDays: number;
+export interface StorageSettings {
+  maxSizeGB: number | null;   // global cap: releases larger than this are never downloaded (null = no cap)
+  churnDays: number;          // delete PPV/weekly files whose event is older than this many days (0 = off)
 }
 
 export const DEFAULTS = {
@@ -38,7 +33,7 @@ export const DEFAULTS = {
     videoExtensions: ['.mkv', '.mp4', '.avi', '.ts', '.m4v', '.mov', '.wmv'], minFileSizeMB: 50,
   } as NamingSettings,
   search: { delayHoursAfterEvent: 4, retryHours: [1, 3, 6, 12, 24, 48, 96, 168], maxAutoSearchesPerRun: 20, rejectAmbiguous: true } as SearchSettings,
-  acquisition: { mode: 'native', defaultOwner: 'native', weeklyExternalTarget: 'sonarr', standaloneExternalTarget: 'radarr', handoffMethod: 'search', importExternalFiles: 'link', handoffTimeoutDays: 7 } as AcquisitionSettings,
+  storage: { maxSizeGB: null, churnDays: 0 } as StorageSettings,
   matching: DEFAULT_MATCH_SETTINGS,
   metadata: { enabledProviders: ['catalogue', 'thesportsdb', 'wikipedia'], refreshHours: 12, theSportsDbKey: '123', tmdbApiKey: '', skyHookPosters: true },
   notifications: { upcomingDaysAhead: 2 },

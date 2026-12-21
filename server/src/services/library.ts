@@ -270,3 +270,32 @@ export function browse(p: string) {
   return { path: abs, parent: path.dirname(abs) === abs ? null : path.dirname(abs), entries };
 }
 void parseJson;
+
+/**
+ * Churn: delete library files for PPV and weekly events older than `storage.churnDays` to reclaim space.
+ * Affected events are marked 'not-wanted' so they are not searched and downloaded again.
+ * Files Wrestlarr only tracks in place ('existing' import mode, e.g. Sonarr/Radarr-owned) are left alone.
+ */
+export function churnOldEvents(ctx: AppContext, opts: { dryRun?: boolean } = {}) {
+  const days = getSetting(ctx, 'storage').churnDays;
+  if (!days || days <= 0) return { enabled: false, events: 0, files: 0, bytes: 0 };
+  const cutoff = new Date(ctx.clock().getTime() - days * 86400000).toISOString().slice(0, 10);
+  const rows = ctx.db.all<any>(`SELECT m.*, e.name event_name FROM media_files m JOIN events e ON e.id = m.event_id JOIN event_types t ON t.code = e.event_type
+    WHERE t.content_type IN ('ppv','weekly') AND COALESCE(e.event_end_date, e.event_date) IS NOT NULL AND COALESCE(e.event_end_date, e.event_date) < ?
+      AND COALESCE(m.import_mode,'') != 'existing'`, cutoff);
+  const events = new Set<string>(); let files = 0, bytes = 0;
+  for (const f of rows) {
+    if (opts.dryRun) { events.add(f.event_id); files++; bytes += f.size; continue; }
+    try { if (fs.existsSync(f.path)) fs.unlinkSync(f.path); } catch (e) { ctx.log.warn('churn: could not delete file', { path: f.path, error: (e as Error).message }); continue; }
+    ctx.db.run('DELETE FROM media_files WHERE id = ?', f.id);
+    events.add(f.event_id); files++; bytes += f.size;
+  }
+  if (!opts.dryRun) for (const id of events) {
+    const left = ctx.db.get<any>('SELECT COUNT(*) n FROM media_files WHERE event_id = ?', id)!.n;
+    if (left) continue;
+    ctx.db.run("UPDATE events SET acquisition_status = 'not-wanted', updated_at = ? WHERE id = ?", now(), id);
+    logActivity(ctx, { type: 'library.churned', entityType: 'event', entityId: id, message: `Churned: deleted files older than ${days} days`, data: { days } });
+  }
+  if (files && !opts.dryRun) ctx.log.info('churn finished', { events: events.size, files, bytes });
+  return { enabled: true, events: events.size, files, bytes };
+}

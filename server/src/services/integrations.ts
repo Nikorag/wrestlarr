@@ -8,7 +8,6 @@ import { badRequest, notFound } from './errors';
 
 export const INDEXER_SECRETS = ['apiKey'];
 export const CLIENT_SECRETS = ['password', 'apiKey'];
-export const APP_SECRETS = ['apiKey', 'authPassword'];
 
 /* ------------------------------------------------------------------ indexers (Prowlarr + Torznab/Newznab) */
 
@@ -119,32 +118,3 @@ export function pickClient(ctx: AppContext, protocol: 'torrent' | 'usenet', pref
   return { ...r, cfg: ctx.secrets.open(parseJson<any>(r.config, {}), CLIENT_SECRETS) as Record<string, any> };
 }
 
-/* ------------------------------------------------------------------ external applications (Sonarr / Radarr) */
-
-export function presentApp(ctx: AppContext, r: any) { return { id: r.id, kind: r.kind, name: r.name, enabled: !!r.enabled, config: ctx.secrets.mask(parseJson(r.config, {}), APP_SECRETS), createdAt: r.created_at }; }
-export const listApps = (ctx: AppContext) => ctx.db.all<any>('SELECT * FROM external_applications ORDER BY id').map((r) => presentApp(ctx, r));
-export function rawApp(ctx: AppContext, id: number) {
-  const r = ctx.db.get<any>('SELECT * FROM external_applications WHERE id = ?', id);
-  if (!r) throw notFound('External application');
-  return { ...r, cfg: ctx.secrets.open(parseJson<any>(r.config, {}), APP_SECRETS) as Record<string, any> };
-}
-export function saveApp(ctx: AppContext, input: { id?: number; kind: 'sonarr' | 'radarr'; name: string; enabled?: boolean; config: Record<string, any> }) {
-  if (!['sonarr', 'radarr'].includes(input.kind)) throw badRequest('kind must be sonarr or radarr');
-  if (!/^https?:\/\//.test(input.config.url ?? '')) throw badRequest('URL must start with http:// or https://');
-  const prev = input.id ? parseJson<any>(ctx.db.get<any>('SELECT config FROM external_applications WHERE id = ?', input.id)?.config, {}) : undefined;
-  const config = j(ctx.secrets.seal(input.config, APP_SECRETS, prev));
-  if (input.id) { ctx.db.run('UPDATE external_applications SET name=?, enabled=?, config=? WHERE id=?', input.name, input.enabled === false ? 0 : 1, config, input.id); return presentApp(ctx, ctx.db.get('SELECT * FROM external_applications WHERE id=?', input.id)); }
-  const r = ctx.db.run('INSERT INTO external_applications (kind,name,enabled,config,created_at) VALUES (?,?,?,?,?)', input.kind, input.name, input.enabled === false ? 0 : 1, config, now());
-  logActivity(ctx, { type: 'integration.added', message: `External application added: ${input.name} (${input.kind})` });
-  return presentApp(ctx, ctx.db.get('SELECT * FROM external_applications WHERE id=?', Number(r.lastInsertRowid)));
-}
-/** Removing an integration keeps events, files, history and mappings (mappings become orphaned, not deleted). */
-export function deleteApp(ctx: AppContext, id: number) {
-  const app = rawApp(ctx, id);
-  ctx.db.tx(() => {
-    ctx.db.run("UPDATE external_media_mappings SET status = 'orphaned', application_id = NULL WHERE application_id = ?", id);
-    ctx.db.run("UPDATE acquisitions SET state = 'cancelled', closed_at = ? WHERE state = 'handed-off' AND owner = ?", now(), app.kind);
-    ctx.db.run('DELETE FROM external_applications WHERE id = ?', id);
-  });
-  logActivity(ctx, { type: 'integration.removed', message: `External application removed: ${app.name}. Events, files and history were kept; mappings are retained as orphaned.` });
-}

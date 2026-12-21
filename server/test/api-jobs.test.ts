@@ -65,12 +65,10 @@ describe('authentication & secrets', () => {
     const id = c.json().id;
     await api('PUT', `/api/v1/downloadclients/${id}`, { name: 'qb2', type: 'qbittorrent', config: { url: 'http://qb:8080', username: 'u', password: MASK } });
     expect(ctx.secrets.open(JSON.parse(ctx.db.get<any>('SELECT config FROM download_clients')!.config), ['password']).password).toBe('hunter2-secret');
-    // indexers + external apps likewise
+    // indexers likewise
     const i = await api('POST', '/api/v1/indexers', { kind: 'prowlarr', name: 'Prowlarr', config: { url: 'http://p:9696', apiKey: 'prowlarr-api-key-123' } });
     expect(JSON.stringify(i.json())).not.toContain('prowlarr-api-key-123');
     expect(ctx.db.get<any>('SELECT config FROM indexer_integrations')!.config).not.toContain('prowlarr-api-key-123');
-    const a = await api('POST', '/api/v1/externalapps', { kind: 'radarr', name: 'Radarr', config: { url: 'http://r:7878', apiKey: 'radarr-key-456' } });
-    expect(JSON.stringify(a.json())).not.toContain('radarr-key-456');
   });
   it('secret box and password hashing roundtrip; tampering fails; logs are redacted', () => {
     const sb = new SecretBox(Buffer.alloc(32, 1));

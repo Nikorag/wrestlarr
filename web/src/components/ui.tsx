@@ -53,7 +53,7 @@ export function Logo({ size = 34 }: { size?: number }) {
 }
 
 /* ---------- small components ---------- */
-export const STATUS_CLASS: Record<string, string> = { acquired: 'green', downloading: 'blue', importing: 'blue', searching: 'blue', missing: 'red', upcoming: 'grey', unmonitored: 'dark', failed: 'orange', 'handed-off': 'purple', cancelled: 'cancelled', ignored: 'dark', 'not-wanted': 'dark' };
+export const STATUS_CLASS: Record<string, string> = { acquired: 'green', downloading: 'blue', importing: 'blue', searching: 'blue', missing: 'red', upcoming: 'grey', unmonitored: 'dark', failed: 'orange', cancelled: 'cancelled', ignored: 'dark', 'not-wanted': 'dark' };
 export const Pill = ({ status, children }: { status: string; children?: React.ReactNode }) => <span className={`pill ${STATUS_CLASS[status] ?? 'grey'}`}>{children ?? status}</span>;
 export const Badge = ({ children, tone = '' }: { children: React.ReactNode; tone?: string }) => <span className={`badge ${tone}`}>{children}</span>;
 

@@ -9,7 +9,7 @@ import type { EventResult, PromotionResult } from '../metadata/provider';
 import { catalogueLinkedIds } from '../metadata/catalogue';
 import { refreshAllEventStatuses, upsertEventFromProvider } from './events';
 
-export interface MonitoringConfig { contentType: ContentType; enabled: boolean; scope: 'all' | 'selected'; selected: string[]; profileId: string | null; acquisitionOwner: string | null }
+export interface MonitoringConfig { contentType: ContentType; enabled: boolean; scope: 'all' | 'selected'; selected: string[]; profileId: string | null }
 
 /** House shows are always disabled by default; they never ride along with PPV monitoring. */
 export const DEFAULT_MONITORING: Record<ContentType, boolean> = { ppv: true, weekly: false, house: false, tournament: true, special: true };
@@ -31,7 +31,7 @@ export function presentPromotion(ctx: AppContext, r: any) {
       SUM(CASE WHEN event_date >= date('now') OR event_date IS NULL THEN 1 ELSE 0 END) upcoming FROM events WHERE promotion_id = ? AND status != 'cancelled'`, r.id);
   return {
     id: r.id, name: r.name, slug: r.slug, description: r.description, country: r.country, website: r.website, promotionType: r.promotion_type,
-    active: !!r.active, logoUrl: r.logo_url, bannerUrl: r.banner_url, monitored: !!r.monitored, monitorFrom: r.monitor_from ?? null, acquisitionOwner: r.acquisition_owner, profileId: r.profile_id,
+    active: !!r.active, logoUrl: r.logo_url, bannerUrl: r.banner_url, monitored: !!r.monitored, monitorFrom: r.monitor_from ?? null, profileId: r.profile_id,
     folderName: r.folder_name, aliases, externalIds, monitoring, programmes, lockedFields: parseJson(r.locked_fields, []), removedAt: r.removed_at,
     createdAt: r.created_at, updatedAt: r.updated_at, metadataRefreshedAt: r.metadata_refreshed_at,
     statistics: { events: stats?.total ?? 0, acquired: stats?.acquired ?? 0, missing: stats?.missing ?? 0, upcoming: stats?.upcoming ?? 0 },
@@ -42,8 +42,8 @@ export function getMonitoring(ctx: AppContext, promotionId: string): MonitoringC
   const rows = ctx.db.all<any>('SELECT * FROM promotion_monitoring_configs WHERE promotion_id = ?', promotionId);
   return CONTENT_TYPES.map((ct) => {
     const r = rows.find((x) => x.content_type === ct);
-    return r ? { contentType: ct, enabled: !!r.enabled, scope: r.scope, selected: parseJson(r.selected, []), profileId: r.profile_id, acquisitionOwner: r.acquisition_owner }
-      : { contentType: ct, enabled: false, scope: 'all' as const, selected: [], profileId: null, acquisitionOwner: null };
+    return r ? { contentType: ct, enabled: !!r.enabled, scope: r.scope, selected: parseJson(r.selected, []), profileId: r.profile_id }
+      : { contentType: ct, enabled: false, scope: 'all' as const, selected: [], profileId: null };
   });
 }
 
@@ -55,9 +55,9 @@ export function setMonitoring(ctx: AppContext, promotionId: string, configs: Par
       const prev = getMonitoring(ctx, promotionId).find((x) => x.contentType === c.contentType)!;
       const m = { ...prev, ...c };
       if (m.scope === 'selected' && m.contentType !== 'house' && m.selected.length === 0 && m.enabled) { /* allowed: nothing selected yet */ }
-      ctx.db.run(`INSERT INTO promotion_monitoring_configs (promotion_id, content_type, enabled, scope, selected, profile_id, acquisition_owner) VALUES (?,?,?,?,?,?,?)
-        ON CONFLICT(promotion_id, content_type) DO UPDATE SET enabled=excluded.enabled, scope=excluded.scope, selected=excluded.selected, profile_id=excluded.profile_id, acquisition_owner=excluded.acquisition_owner`,
-        promotionId, m.contentType, m.enabled ? 1 : 0, m.scope, j(m.selected), m.profileId ?? null, m.acquisitionOwner ?? null);
+      ctx.db.run(`INSERT INTO promotion_monitoring_configs (promotion_id, content_type, enabled, scope, selected, profile_id) VALUES (?,?,?,?,?,?)
+        ON CONFLICT(promotion_id, content_type) DO UPDATE SET enabled=excluded.enabled, scope=excluded.scope, selected=excluded.selected, profile_id=excluded.profile_id`,
+        promotionId, m.contentType, m.enabled ? 1 : 0, m.scope, j(m.selected), m.profileId ?? null);
     }
   });
   logActivity(ctx, { type: 'promotion.monitoring', entityType: 'promotion', entityId: promotionId, message: `Monitoring updated: ${configs.map((c) => `${c.contentType}=${c.enabled ? 'on' : 'off'}`).join(', ')}` });
@@ -179,7 +179,7 @@ export function addPromotionAlias(ctx: AppContext, promotionId: string, alias: s
   if (a) ctx.db.run('INSERT OR IGNORE INTO promotion_aliases (promotion_id, alias) VALUES (?,?)', promotionId, a);
 }
 
-const EDITABLE = { name: 'name', description: 'description', country: 'country', website: 'website', promotionType: 'promotion_type', active: 'active', logoUrl: 'logo_url', bannerUrl: 'banner_url', monitored: 'monitored', monitorFrom: 'monitor_from', acquisitionOwner: 'acquisition_owner', profileId: 'profile_id', folderName: 'folder_name' } as const;
+const EDITABLE = { name: 'name', description: 'description', country: 'country', website: 'website', promotionType: 'promotion_type', active: 'active', logoUrl: 'logo_url', bannerUrl: 'banner_url', monitored: 'monitored', monitorFrom: 'monitor_from', profileId: 'profile_id', folderName: 'folder_name' } as const;
 
 export function updatePromotion(ctx: AppContext, id: string, patch: Record<string, any>) {
   const row = getPromotionRow(ctx, id);

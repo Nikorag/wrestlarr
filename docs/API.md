@@ -14,7 +14,6 @@ First run: `POST /auth/setup {username,password}`; afterwards `POST /auth/login`
 | Indexers | `GET/POST/PUT/DELETE /indexers`, `POST /indexers/test`, `GET /prowlarr/{health,indexers}`, `POST /prowlarr/search` |
 | Downloads | `GET/POST/PUT/DELETE /downloadclients`, `GET /downloadclients/schema`, `POST /downloadclients/test`, `GET /downloads`, `POST /downloads/:id/{pause,resume,import}`, `DELETE /downloads/:id` |
 | Library | `GET/POST/PUT/DELETE /rootfolders`, `GET /library/{browse,files,unmapped}`, `POST /library/check`, `DELETE /mediafiles/:id` |
-| External apps | `GET/POST/PUT/DELETE /externalapps`, `POST /externalapps/test` |
 | Notifications | `GET/POST/PUT/DELETE /notifications`, `GET /notifications/schema`, `POST /notifications/:id/test` |
 | Settings | `GET/PUT /settings/:key` |
 

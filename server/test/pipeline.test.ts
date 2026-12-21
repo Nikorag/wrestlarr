@@ -234,17 +234,6 @@ describe('Scenario A: native standalone pipeline', () => {
     expect(fs.existsSync(path.join(lib, 'old.mkv'))).toBe(false);      // superseded file retired only after successful import
   });
 
-  it('respects ownership: an externally-owned event is never searched or grabbed natively', async () => {
-    setSetting(ctx, 'acquisition', { mode: 'hybrid' });
-    updateEvent(ctx, eventId, { acquisitionOwner: 'radarr' });
-    env.prowlarrReleases = [good];
-    expect((await autoSearchEvent(ctx, eventId)).outcome).toBe('skipped');
-    const res = await searchReleases(ctx, eventId);
-    await expect(grabRelease(ctx, eventId, res.results[0].id)).rejects.toMatchObject({ status: 409 });
-    expect(ctx.db.get<any>('SELECT COUNT(*) n FROM downloads')!.n).toBe(0);
-    expect((await diagnoseEvent(ctx, eventId)).findings.map((f) => f.code)).toContain('owner_conflict');
-  });
-
   it('discovery + provider events never create duplicate downloads across repeated runs', async () => {
     env.prowlarrReleases = [good];
     for (let i = 0; i < 3; i++) { await discoverEvents(ctx, ctx.db.get<any>('SELECT id FROM promotions')!.id); await runAutoSearch(ctx); }

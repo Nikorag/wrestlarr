@@ -60,27 +60,25 @@ function MonitoringEditor({ promo, profiles, onSaved }: { promo: any; profiles: 
   return <div className="panel"><div className="panel-body">
     <Field label="Monitor events"><MonitorFromPicker value={promo.monitorFrom ?? null} onChange={async (v) => { const r = await act(() => put(`/promotions/${promo.id}`, { monitorFrom: v }), 'Monitoring window saved'); if (r) onSaved(); }} /></Field>
     <p className="muted small" style={{ marginTop: 0 }}>Each content type is monitored independently. House shows never ride along with PPV monitoring.</p>
-    <div className="table-wrap"><table className="t"><thead><tr><th>Monitor</th><th>Content</th><th>Scope</th><th>Profile</th><th>Acquisition owner</th></tr></thead><tbody>
+    <div className="table-wrap"><table className="t"><thead><tr><th>Monitor</th><th>Content</th><th>Scope</th><th>Profile</th></tr></thead><tbody>
       {cfg.map((c) => <tr key={c.contentType}><td><Switch checked={c.enabled} onChange={(v) => set(c.contentType, { enabled: v })} /></td><td><b>{CONTENT_LABEL[c.contentType]}</b></td>
         <td><select value={c.scope} onChange={(e) => set(c.contentType, { scope: e.target.value })}><option value="all">All</option><option value="selected">Selected programmes only</option></select>
           {c.scope === 'selected' && <Chips value={c.selected} onChange={(v) => set(c.contentType, { selected: v })} placeholder="programme name, Enter" />}</td>
-        <td><select value={c.profileId ?? ''} onChange={(e) => set(c.contentType, { profileId: e.target.value || null })}><option value="">Default</option>{profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></td>
-        <td><select value={c.acquisitionOwner ?? ''} onChange={(e) => set(c.contentType, { acquisitionOwner: e.target.value || null })}><option value="">Global default</option><option value="native">Wrestlarr (native)</option><option value="sonarr">Sonarr</option><option value="radarr">Radarr</option></select></td></tr>)}
+        <td><select value={c.profileId ?? ''} onChange={(e) => set(c.contentType, { profileId: e.target.value || null })}><option value="">Default</option>{profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></td></tr>)}
     </tbody></table></div>
-    <div style={{ marginTop: 12 }}><button className="btn primary" onClick={async () => { const r = await act(() => put(`/promotions/${promo.id}/monitoring`, cfg.map(({ contentType, enabled, scope, selected, profileId, acquisitionOwner }) => ({ contentType, enabled, scope, selected, profileId, acquisitionOwner }))), 'Monitoring saved'); if (r) onSaved(); }}>Save monitoring</button></div>
+    <div style={{ marginTop: 12 }}><button className="btn primary" onClick={async () => { const r = await act(() => put(`/promotions/${promo.id}/monitoring`, cfg.map(({ contentType, enabled, scope, selected, profileId }) => ({ contentType, enabled, scope, selected, profileId }))), 'Monitoring saved'); if (r) onSaved(); }}>Save monitoring</button></div>
   </div></div>;
 }
 
 function EditPromotion({ promo, profiles, onClose, onSaved }: { promo: any; profiles: any[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: promo.name, description: promo.description ?? '', country: promo.country ?? '', website: promo.website ?? '', logoUrl: promo.logoUrl ?? '', profileId: promo.profileId ?? '', acquisitionOwner: promo.acquisitionOwner ?? '', aliases: promo.aliases as string[] });
+  const [f, setF] = useState({ name: promo.name, description: promo.description ?? '', country: promo.country ?? '', website: promo.website ?? '', logoUrl: promo.logoUrl ?? '', profileId: promo.profileId ?? '', aliases: promo.aliases as string[] });
   const act = useAction();
-  return <Modal title={`Edit ${promo.name}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={async () => { const r = await act(() => put(`/promotions/${promo.id}`, { ...f, profileId: f.profileId || null, acquisitionOwner: f.acquisitionOwner || null }), 'Saved'); if (r) onSaved(); }}>Save</button></>}>
+  return <Modal title={`Edit ${promo.name}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={async () => { const r = await act(() => put(`/promotions/${promo.id}`, { ...f, profileId: f.profileId || null }), 'Saved'); if (r) onSaved(); }}>Save</button></>}>
     <Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
     <div className="row2"><Field label="Country"><input value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })} /></Field><Field label="Website"><input value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} /></Field></div>
     <Field label="Logo URL"><input value={f.logoUrl} onChange={(e) => setF({ ...f, logoUrl: e.target.value })} /></Field>
     <Field label="Aliases" help="Used when matching release names, e.g. WWF, WWE, New Japan."><Chips value={f.aliases} onChange={(v) => setF({ ...f, aliases: v })} /></Field>
-    <div className="row2"><Field label="Default profile"><select value={f.profileId} onChange={(e) => setF({ ...f, profileId: e.target.value })}><option value="">Default</option>{profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
-      <Field label="Acquisition owner"><select value={f.acquisitionOwner} onChange={(e) => setF({ ...f, acquisitionOwner: e.target.value })}><option value="">Global default</option><option value="native">Wrestlarr</option><option value="sonarr">Sonarr</option><option value="radarr">Radarr</option></select></Field></div>
+    <div className="row2"><Field label="Default profile"><select value={f.profileId} onChange={(e) => setF({ ...f, profileId: e.target.value })}><option value="">Default</option>{profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field></div>
     <Field label="Description"><textarea value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
   </Modal>;
 }

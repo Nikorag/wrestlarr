@@ -214,10 +214,9 @@ export function searchableAfter(ctx: AppContext, ev: any): Date | null {
 
 export function deriveStatus(ctx: AppContext, ev: any): AcquisitionStatus {
   if (ev.acquisition_status === 'ignored' || ev.acquisition_status === 'not-wanted') return ev.acquisition_status;
-  const open = ctx.db.get<any>("SELECT * FROM acquisitions WHERE event_id = ? AND state IN ('searching','grabbed','downloading','importing','handed-off')", ev.id);
+  const open = ctx.db.get<any>("SELECT * FROM acquisitions WHERE event_id = ? AND state IN ('searching','grabbed','downloading','importing')", ev.id);
   const files = ctx.db.get<{ n: number }>('SELECT COUNT(*) n FROM media_files WHERE event_id = ? AND missing = 0', ev.id)!.n;
   if (open) {
-    if (open.state === 'handed-off') return 'handed-off';
     if (open.state === 'importing') return 'importing';
     if (open.state === 'searching') return files ? 'acquired' : 'searching';
     return files ? 'acquired' : 'downloading';
@@ -256,7 +255,7 @@ export function presentEvent(ctx: AppContext, e: any, opts: { detail?: boolean }
     dateConfirmed: e.date_precision === 'exact' && !!e.event_date, venue: e.venue, city: e.city, country: e.country, status: e.status, broadcastStatus: e.broadcast_status,
     expectedAvailability: e.expected_availability ?? searchableAfter(ctx, e)?.toISOString() ?? null, actualBroadcast: e.actual_broadcast, description: e.description, posterUrl: e.poster_url,
     season: e.season, episodeNumber: e.episode_number, monitored: isEventMonitored(ctx, e), monitoredOverride: e.monitored === null ? null : !!e.monitored,
-    profileId: e.profile_id, acquisitionOwner: e.acquisition_owner, acquisitionStatus: e.acquisition_status, lockedFields: parseJson(e.locked_fields, []),
+    profileId: e.profile_id, acquisitionStatus: e.acquisition_status, lockedFields: parseJson(e.locked_fields, []),
     createdAt: e.created_at, updatedAt: e.updated_at, lastSearchedAt: e.last_searched_at,
     fileCount: ctx.db.get<any>('SELECT COUNT(*) n FROM media_files WHERE event_id = ? AND missing = 0', e.id)!.n,
   };
@@ -266,7 +265,6 @@ export function presentEvent(ctx: AppContext, e: any, opts: { detail?: boolean }
     aliases: ctx.db.all<any>('SELECT alias, kind FROM event_aliases WHERE event_id = ? ORDER BY alias', e.id),
     parts: ctx.db.all<any>('SELECT part_number partNumber, name, part_date date FROM event_parts WHERE event_id = ? ORDER BY part_number', e.id),
     externalIds: ctx.db.all<any>("SELECT provider, external_id externalId FROM external_ids WHERE entity_type='event' AND entity_id = ?", e.id),
-    externalMappings: ctx.db.all<any>('SELECT id, application_id applicationId, application_kind applicationKind, external_type externalType, external_id externalId, external_title externalTitle, status, last_synced_at lastSyncedAt FROM external_media_mappings WHERE event_id = ?', e.id),
     metadata: ctx.db.all<any>('SELECT provider, fetched_at fetchedAt FROM event_metadata WHERE event_id = ?', e.id),
   };
 }
@@ -295,8 +293,8 @@ export function getEventRow(ctx: AppContext, id: string) { const e = ctx.db.get<
 // ------------------------------------------------------------------ user edits
 
 const EVENT_EDITABLE: Record<string, string> = { name: 'name', date: 'event_date', endDate: 'event_end_date', time: 'event_time', datePrecision: 'date_precision', venue: 'venue', city: 'city', country: 'country',
-  status: 'status', description: 'description', posterUrl: 'poster_url', eventType: 'event_type', seriesKey: 'series_key', season: 'season', episodeNumber: 'episode_number', profileId: 'profile_id', acquisitionOwner: 'acquisition_owner', monitored: 'monitored', expectedAvailability: 'expected_availability', actualBroadcast: 'actual_broadcast', broadcastStatus: 'broadcast_status' };
-const UNLOCKED_FIELDS = new Set(['profile_id', 'acquisition_owner', 'monitored']);
+  status: 'status', description: 'description', posterUrl: 'poster_url', eventType: 'event_type', seriesKey: 'series_key', season: 'season', episodeNumber: 'episode_number', profileId: 'profile_id', monitored: 'monitored', expectedAvailability: 'expected_availability', actualBroadcast: 'actual_broadcast', broadcastStatus: 'broadcast_status' };
+const UNLOCKED_FIELDS = new Set(['profile_id', 'monitored']);
 
 export function updateEvent(ctx: AppContext, id: string, patch: Record<string, any>) {
   const row = getEventRow(ctx, id);
@@ -352,7 +350,7 @@ export function createManualEvent(ctx: AppContext, input: { promotionId: string;
   return presentEvent(ctx, getEventRow(ctx, id), { detail: true });
 }
 
-/** Merge a duplicate into the surviving event. Files, aliases, external ids, attempts and mappings all move; nothing is dropped. */
+/** Merge a duplicate into the surviving event. Files, aliases, external ids and attempts all move; nothing is dropped. */
 export function mergeEvents(ctx: AppContext, keepId: string, dropId: string) {
   if (keepId === dropId) throw badRequest('Cannot merge an event into itself');
   const keep = getEventRow(ctx, keepId), drop = getEventRow(ctx, dropId);
@@ -363,7 +361,6 @@ export function mergeEvents(ctx: AppContext, keepId: string, dropId: string) {
       else ctx.db.run(`UPDATE ${t} SET event_id = ? WHERE ${col}`, keepId, dropId);
     }
     ctx.db.run("UPDATE external_ids SET entity_id = ? WHERE entity_type='event' AND entity_id = ?", keepId, dropId);
-    ctx.db.run('UPDATE OR IGNORE external_media_mappings SET event_id = ? WHERE event_id = ?', keepId, dropId);
     ctx.db.run('UPDATE OR IGNORE event_aliases SET event_id = ? WHERE event_id = ?', keepId, dropId);
     ctx.db.run('UPDATE OR IGNORE event_parts SET event_id = ? WHERE event_id = ?', keepId, dropId);
     ctx.db.run('UPDATE OR IGNORE release_matches SET event_id = ? WHERE event_id = ?', keepId, dropId);

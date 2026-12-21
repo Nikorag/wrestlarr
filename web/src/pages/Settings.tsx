@@ -18,9 +18,10 @@ function TestResult({ r }: { r: { ok: boolean; message?: string } | null }) {
 
 /* ------------------------------------------------------------------ media management */
 export function MediaSettings() {
-  const roots = useApi<any[]>('/rootfolders'); const naming = useApi<any>('/settings/naming'); const act = useAction(); const [add, setAdd] = useState(false);
+  const roots = useApi<any[]>('/rootfolders'); const naming = useApi<any>('/settings/naming'); const storage = useApi<any>('/settings/storage'); const [st, setSt] = useState<any>(null); const [churn, setChurn] = useState<any>(null); const act = useAction(); const [add, setAdd] = useState(false);
   const [n, setN] = useState<any>(null); const [rm, setRm] = useState<any>(null); const [scan, setScan] = useState<any[] | null>(null); const [scanning, setScanning] = useState(false); const { push } = useToast();
   useEffect(() => { if (naming.data) setN(naming.data); }, [naming.data]);
+  useEffect(() => { if (storage.data) setSt(storage.data); }, [storage.data]);
   return <Page title="Media Management">
     <Section title="Root folders" actions={<button className="btn primary sm" onClick={() => setAdd(true)}>Add root folder</button>}>
       {roots.error ? <ErrorBox error={roots.error} /> : !roots.data ? <Loading /> : roots.data.length === 0 ? <Empty>No root folder. Add one so completed downloads can be imported.</Empty> :
@@ -34,6 +35,10 @@ export function MediaSettings() {
       <Check checked={n.replaceIllegal} onChange={(v) => setN({ ...n, replaceIllegal: v })}>Replace illegal characters in names</Check>
       <Check checked={n.deleteSourceAfterImport} onChange={(v) => setN({ ...n, deleteSourceAfterImport: v })}>Delete source files after import (copy mode)</Check>
       <div style={{ marginTop: 10 }}><button className="btn primary" onClick={async () => { const r = await act(() => put('/settings/naming', n), 'Saved'); if (r) void naming.reload(); }}>Save</button></div></>}</Section>
+    <Section title="Storage">{!st ? <Loading /> : <>
+      <div className="row2"><Field label="Max release size (GB)" help="Releases larger than this are never downloaded, whatever the quality profile says. Leave empty for no cap."><input type="number" min="0" step="0.5" value={st.maxSizeGB ?? ''} onChange={(e) => setSt({ ...st, maxSizeGB: e.target.value === '' ? null : Number(e.target.value) })} /></Field><Field label="Churn after (days)" help="Delete PPV and weekly-show files whose event is older than this to save space. 0 = keep forever. Churned events are not re-downloaded."><input type="number" min="0" value={st.churnDays} onChange={(e) => setSt({ ...st, churnDays: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} /></Field></div>
+      {churn && <p className="muted">{churn.enabled ? `Would delete ${churn.files} file(s) from ${churn.events} event(s), freeing ${(churn.bytes / 1024 ** 3).toFixed(1)} GB.` : 'Churn is off.'}</p>}
+      <div style={{ marginTop: 10 }}><button className="btn primary" onClick={async () => { const r = await act(() => put('/settings/storage', st), 'Saved'); if (r) { void storage.reload(); setChurn(await get('/library/churn/preview')); } }}>Save</button> <button className="btn" onClick={async () => { const r = await act(() => get('/library/churn/preview')); if (r) setChurn(r); }}>Preview churn</button></div></>}</Section>
     <Section title="Library maintenance" actions={<><button className="btn sm" onClick={async () => { const r = await act(() => post('/library/check')); if (r) push('ok', `${r.changed} file(s) changed status`); }}>Check for missing files</button> <button className="btn sm" disabled={scanning} onClick={async () => { setScanning(true); const r = await act(() => get('/library/unmapped')); setScanning(false); if (r) setScan(r); }}>{scanning ? 'Scanning…' : 'Scan for unmapped files'}</button></>}>
       {!scan ? <p className="muted small" style={{ margin: 0 }}>Find video files in your root folders that Wrestlarr doesn't know about yet and match them to events.</p> : scan.length === 0 ? <Empty>No unmapped files.</Empty> :
         <div className="table-wrap"><table className="t"><thead><tr><th>File</th><th>Size</th><th>Suggestions</th></tr></thead><tbody>{scan.map((f) => <tr key={f.path}><td style={{ wordBreak: 'break-all' }}>{f.path}</td><td>{fmtBytes(f.size)}</td><td>{f.suggestions.length === 0 ? <span className="muted">none</span> : f.suggestions.map((s: any) => <div key={s.eventId}><Link to={`/events/${s.eventId}`}>{s.name}</Link> <span className="muted small">{Math.round(s.confidence * 100)}%</span> <button className="btn sm" onClick={async () => { const r = await act(() => post(`/events/${s.eventId}/import`, { path: f.path, mode: 'existing' }), 'Imported in place'); if (r) setScan(scan.filter((x) => x.path !== f.path)); }}>Import</button></div>)}</td></tr>)}</tbody></table></div>}
@@ -152,33 +157,6 @@ function NotifModal({ item, schema, onClose, onDone }: { item: any; schema: any;
     <FieldInputs fields={p.fields} value={f.config} onChange={(v) => setF({ ...f, config: v })} />
     <Field label="Notify on">{schema.kinds.map((k: string) => <Check key={k} checked={f.triggers.includes(k)} onChange={(v) => setF({ ...f, triggers: v ? [...f.triggers, k] : f.triggers.filter((x: string) => x !== k) })}>{k}</Check>)}</Field>
     <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })}>Enabled</Check>
-  </Modal>;
-}
-
-/* ------------------------------------------------------------------ integrations (sonarr / radarr) */
-export function IntegrationsSettings() {
-  const apps = useApi<any[]>('/externalapps'); const acq = useApi<any>('/settings/acquisition'); const [edit, setEdit] = useState<any>(null); const [rm, setRm] = useState<any>(null); const act = useAction(); const [a, setA] = useState<any>(null);
-  useEffect(() => { if (acq.data) setA(acq.data); }, [acq.data]);
-  const blank = (kind: string) => ({ kind, name: kind === 'sonarr' ? 'Sonarr' : 'Radarr', enabled: true, config: { url: '', apiKey: '' } });
-  return <Page title="Integrations" toolbar={<Toolbar><ToolBtn icon="add" label="Add Sonarr" onClick={() => setEdit(blank('sonarr'))} /><ToolBtn icon="add" label="Add Radarr" onClick={() => setEdit(blank('radarr'))} /></Toolbar>}>
-    <p className="muted">Sonarr and Radarr are optional. Wrestlarr works fully standalone; connect them only if you want weekly shows or specific events handled there.</p>
-    {apps.error ? <ErrorBox error={apps.error} /> : !apps.data ? <Loading /> : apps.data.length === 0 ? <Empty>No external applications connected.</Empty> : <div className="panel"><div className="table-wrap"><table className="t"><thead><tr><th>Name</th><th>Kind</th><th>URL</th><th>Enabled</th><th /></tr></thead><tbody>{apps.data.map((x) => <tr key={x.id}><td><b>{x.name}</b></td><td><Badge tone="gold">{x.kind}</Badge></td><td className="muted">{x.config.url}</td><td><Switch checked={x.enabled} onChange={async (v) => { await act(() => put(`/externalapps/${x.id}`, { ...x, enabled: v })); void apps.reload(); }} /></td><td className="nowrap"><button className="btn sm" onClick={() => setEdit(x)}><Icon n="edit" size={14} /></button> <button className="btn sm danger" onClick={() => setRm(x)}><Icon n="trash" size={14} /></button></td></tr>)}</tbody></table></div></div>}
-    <Section title="Acquisition ownership">{!a ? <Loading /> : <>
-      <div className="row2"><Field label="Mode" help="Native: Wrestlarr handles everything. External: events are handed to Sonarr/Radarr. Hybrid: per-promotion / per-event owner."><select value={a.mode} onChange={(e) => setA({ ...a, mode: e.target.value })}><option value="native">Native</option><option value="hybrid">Hybrid</option><option value="external">External</option></select></Field>
-        <Field label="Default owner"><select value={a.defaultOwner} onChange={(e) => setA({ ...a, defaultOwner: e.target.value })}><option value="native">Wrestlarr</option><option value="sonarr">Sonarr</option><option value="radarr">Radarr</option></select></Field></div>
-      <div className="row3"><Field label="Weekly TV target"><select value={a.weeklyExternalTarget} onChange={(e) => setA({ ...a, weeklyExternalTarget: e.target.value })}><option>sonarr</option><option>radarr</option></select></Field><Field label="Standalone events target"><select value={a.standaloneExternalTarget} onChange={(e) => setA({ ...a, standaloneExternalTarget: e.target.value })}><option>radarr</option><option>sonarr</option></select></Field><Field label="Hand-off method"><select value={a.handoffMethod} onChange={(e) => setA({ ...a, handoffMethod: e.target.value })}><option value="search">Ask the app to search</option><option value="push">Push release found by Wrestlarr</option></select></Field></div>
-      <div className="row2"><Field label="External files"><select value={a.importExternalFiles} onChange={(e) => setA({ ...a, importExternalFiles: e.target.value })}><option value="link">Link in place</option><option value="import">Import into Wrestlarr library</option></select></Field><Field label="Hand-off timeout (days)"><input type="number" value={a.handoffTimeoutDays} onChange={(e) => setA({ ...a, handoffTimeoutDays: Number(e.target.value) })} /></Field></div>
-      <button className="btn primary" onClick={async () => { const r = await act(() => put('/settings/acquisition', a), 'Saved'); if (r) void acq.reload(); }}>Save</button></>}</Section>
-    {edit && <AppModal item={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); void apps.reload(); }} />}
-    {rm && <Confirm title={`Remove ${rm.name}?`} danger confirmLabel="Remove" onClose={() => setRm(null)} onConfirm={async () => { await act(() => del(`/externalapps/${rm.id}`), 'Removed'); void apps.reload(); }}>Links to this application are removed; nothing is deleted in {rm.kind}.</Confirm>}
-  </Page>;
-}
-function AppModal({ item, onClose, onDone }: { item: any; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState(item); const act = useAction(); const t = useTest('/externalapps/test');
-  const fields: FieldDef[] = [{ name: 'url', label: 'URL', type: 'text', required: true }, { name: 'apiKey', label: 'API Key', type: 'password', required: true }, { name: 'authUsername', label: 'Basic auth username', type: 'text' }, { name: 'authPassword', label: 'Basic auth password', type: 'password' }];
-  return <Modal title={item.id ? `Edit ${item.name}` : `Add ${item.kind}`} onClose={onClose} footer={<><button className="btn" disabled={t.busy} onClick={() => t.run({ id: item.id, kind: f.kind, config: f.config })}>{t.busy ? 'Testing…' : 'Test'}</button><button className="btn primary" onClick={async () => { const r = await act(() => item.id ? put(`/externalapps/${item.id}`, f) : post('/externalapps', f), 'Saved'); if (r) onDone(); }}>Save</button></>}>
-    <TestResult r={t.r} /><Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-    <FieldInputs fields={fields} value={f.config} onChange={(v) => setF({ ...f, config: v })} /><Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })}>Enabled</Check>
   </Modal>;
 }
 

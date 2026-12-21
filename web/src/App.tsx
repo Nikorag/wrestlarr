@@ -8,7 +8,7 @@ import PromotionDetail from './pages/PromotionDetail';
 import EventDetail from './pages/EventDetail';
 import CalendarPage from './pages/Calendar';
 import { QueuePage, HistoryPage, WantedPage } from './pages/Activity';
-import { MediaSettings, ProfilesSettings, IndexersSettings, ClientsSettings, NotificationsSettings, IntegrationsSettings, GeneralSettings } from './pages/Settings';
+import { MediaSettings, ProfilesSettings, IndexersSettings, ClientsSettings, NotificationsSettings, GeneralSettings } from './pages/Settings';
 import { StatusPage, TasksPage, LogsPage } from './pages/System';
 
 type AuthState = { initialized: boolean; authenticated: boolean; username: string | null };
@@ -42,7 +42,7 @@ const NAV: { label: string; icon: string; to?: string; end?: boolean; sub?: [str
   { label: 'Calendar', icon: 'calendar', to: '/calendar' },
   { label: 'Activity', icon: 'activity', sub: [['/activity/queue', 'Queue'], ['/activity/history', 'History']] },
   { label: 'Wanted', icon: 'wanted', sub: [['/wanted/missing', 'Missing'], ['/wanted/attention', 'Failed / Attention']] },
-  { label: 'Settings', icon: 'settings', sub: [['/settings/media', 'Media Management'], ['/settings/profiles', 'Profiles'], ['/settings/indexers', 'Indexers'], ['/settings/clients', 'Download Clients'], ['/settings/notifications', 'Notifications'], ['/settings/integrations', 'Integrations'], ['/settings/general', 'General']] },
+  { label: 'Settings', icon: 'settings', sub: [['/settings/media', 'Media Management'], ['/settings/profiles', 'Profiles'], ['/settings/indexers', 'Indexers'], ['/settings/clients', 'Download Clients'], ['/settings/notifications', 'Notifications'], ['/settings/general', 'General']] },
   { label: 'System', icon: 'system', sub: [['/system/status', 'Status'], ['/system/tasks', 'Tasks'], ['/system/logs', 'Events / Logs']] },
 ];
 
@@ -90,7 +90,6 @@ function Shell({ auth, onLogout }: { auth: AuthState; onLogout: () => void }) {
         <Route path="/settings/indexers" element={<IndexersSettings />} />
         <Route path="/settings/clients" element={<ClientsSettings />} />
         <Route path="/settings/notifications" element={<NotificationsSettings />} />
-        <Route path="/settings/integrations" element={<IntegrationsSettings />} />
         <Route path="/settings/general" element={<GeneralSettings />} />
         <Route path="/system/status" element={<StatusPage />} />
         <Route path="/system/tasks" element={<TasksPage />} />

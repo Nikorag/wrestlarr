@@ -9,8 +9,8 @@ export default function EventDetail() {
   const { id } = useParams(); const nav = useNavigate(); const act = useAction(); const { push } = useToast();
   const ev = useApi<any>(`/events/${id}`);
   const dls = useApi<any[]>(`/downloads?eventId=${id}`, { poll: 4000 });
-  const profiles = useApi<any[]>('/profiles'); const apps = useApi<any[]>('/externalapps');
-  const [tab, setTab] = useState('overview'); const [modal, setModal] = useState<'' | 'edit' | 'import' | 'link'>(''); const [busy, setBusy] = useState('');
+  const profiles = useApi<any[]>('/profiles');
+  const [tab, setTab] = useState('overview'); const [modal, setModal] = useState<'' | 'edit' | 'import'>(''); const [busy, setBusy] = useState('');
   const [searchReq, setSearchReq] = useState(0);
   const status = ev.data?.acquisitionStatus;
   useEffect(() => { if (!['downloading', 'importing', 'searching'].includes(status)) return; const t = setInterval(() => void ev.reload(), 4000); return () => clearInterval(t); }, [status]); // eslint-disable-line
@@ -19,14 +19,12 @@ export default function EventDetail() {
   const e = ev.data;
   const reload = () => { void ev.reload(); void dls.reload(); };
   const call = async (key: string, fn: () => Promise<any>, ok?: string | ((r: any) => string)) => { setBusy(key); const r = await act(fn); setBusy(''); if (r !== undefined) { reload(); if (ok) push('ok', typeof ok === 'string' ? ok : ok(r)); } return r; };
-  const owned = e.acquisitionOwner ?? 'default';
   const active = (dls.data ?? []).filter((d) => ['queued', 'downloading', 'paused', 'completed', 'importing', 'import-failed'].includes(d.state));
   return <>
     <Toolbar>
       <ToolBtn icon="search" label="Automatic search" disabled={!!busy} onClick={() => call('auto', () => post(`/events/${id}/auto-search`), (r) => `Search finished: ${r.outcome}${r.detail ? ` (${r.detail})` : ''}`)} />
       <ToolBtn icon="list" label="Interactive search" onClick={() => { setTab('releases'); setSearchReq((n) => n + 1); }} />
       <ToolBtn icon="import" label="Manual import" onClick={() => setModal('import')} />
-      <ToolBtn icon="link" label="Link / hand off" onClick={() => setModal('link')} />
       <ToolSep />
       <ToolBtn icon="bookmark" label={e.monitored ? 'Unmonitor' : 'Monitor'} active={e.monitored} onClick={() => call('mon', () => put(`/events/${id}`, { monitored: !e.monitored }))} />
       <ToolBtn icon="edit" label="Edit" onClick={() => setModal('edit')} />
@@ -35,14 +33,14 @@ export default function EventDetail() {
       {['ignored', 'not-wanted'].includes(status)
         ? <ToolBtn icon="play" label="Restore" onClick={() => call('r', () => post(`/events/${id}/restore`), 'Restored')} />
         : <><ToolBtn icon="ignore" label="Ignore" onClick={() => call('i', () => post(`/events/${id}/ignore`), 'Marked ignored')} />
-          {['downloading', 'importing', 'searching', 'handed-off'].includes(status) && <ToolBtn icon="x" label="Cancel" danger onClick={() => call('c', () => post(`/events/${id}/cancel`), 'Acquisition cancelled')} />}</>}
+          {['downloading', 'importing', 'searching'].includes(status) && <ToolBtn icon="x" label="Cancel" danger onClick={() => call('c', () => post(`/events/${id}/cancel`), 'Acquisition cancelled')} />}</>}
     </Toolbar>
     <div className="hero">
       <div className="poster"><Poster name={e.name} url={e.posterUrl} sub={e.promotion?.name} /></div>
       <div className="hero-info">
         <div className="muted small">{e.promotion && <Link to={`/promotions/${e.promotion.id}`}>{e.promotion.name}</Link>}{e.programme && <> · {e.programme}</>}</div>
         <h1>{e.name}</h1>
-        <div className="inline"><Pill status={e.acquisitionStatus} /><Badge>{TYPE_LABEL[e.eventType]}</Badge>{e.status !== 'scheduled' && <Badge tone={e.status === 'cancelled' ? 'red' : 'gold'}>{e.status}</Badge>}{!e.monitored && <Badge>unmonitored</Badge>}<Badge>owner: {owned}</Badge></div>
+        <div className="inline"><Pill status={e.acquisitionStatus} /><Badge>{TYPE_LABEL[e.eventType]}</Badge>{e.status !== 'scheduled' && <Badge tone={e.status === 'cancelled' ? 'red' : 'gold'}>{e.status}</Badge>}{!e.monitored && <Badge>unmonitored</Badge>}</div>
         <div className="facts">
           <span><Icon n="calendar" size={14} /> {e.date ? fmtDate(e.date) : 'Date TBC'}{e.date && !e.dateConfirmed ? ` (${e.datePrecision})` : ''}{e.time ? ` · ${e.time}` : ''}</span>
           {(e.venue || e.city) && <span>{[e.venue, e.city, e.country].filter(Boolean).join(', ')}</span>}
@@ -65,7 +63,6 @@ export default function EventDetail() {
     </div>
     {modal === 'edit' && <EditEvent e={e} profiles={profiles.data ?? []} onClose={() => setModal('')} onSaved={() => { setModal(''); reload(); }} />}
     {modal === 'import' && <ImportModal e={e} onClose={() => setModal('')} onDone={() => { setModal(''); reload(); }} />}
-    {modal === 'link' && <LinkModal e={e} apps={apps.data ?? []} onClose={() => setModal('')} onDone={reload} />}
     <span style={{ display: 'none' }}>{nav.length}</span>
   </>;
 }
@@ -79,9 +76,6 @@ function Overview({ e, onChange }: { e: any; onChange: () => void }) {
         {!files.data ? <Loading /> : files.data.length === 0 ? <Empty>No files in the library yet.</Empty> : <div className="table-wrap"><table className="t"><thead><tr><th>File</th><th>Quality</th><th>Size</th><th>Mode</th><th /></tr></thead><tbody>{files.data.map((f) => <tr key={f.id}><td style={{ maxWidth: 380, wordBreak: 'break-all' }}>{f.relativePath ?? f.path}{f.part ? <Badge>part {f.part}</Badge> : null}{f.missing && <Badge tone="red">missing on disk</Badge>}</td><td>{[f.resolution && `${f.resolution}p`, f.source, f.codec, f.releaseGroup].filter(Boolean).join(' · ') || '—'}</td><td>{fmtBytes(f.size)}</td><td className="muted">{f.importMode}</td><td><button className="btn sm danger" onClick={() => setRm(f)}>Remove</button></td></tr>)}</tbody></table></div>}
       </Section>
       {e.parts?.length > 0 && <Section title="Parts">{e.parts.map((p: any) => <div key={p.partNumber}>Part {p.partNumber}{p.name ? ` – ${p.name}` : ''}{p.date ? ` (${fmtDate(p.date)})` : ''}</div>)}</Section>}
-      <Section title="Linked applications">
-        {e.externalMappings.length === 0 ? <Empty>Not linked to Sonarr or Radarr.</Empty> : e.externalMappings.map((m: any) => <div key={m.id} className="inline" style={{ marginBottom: 6 }}><Badge tone="gold">{m.applicationKind}</Badge><span>{m.externalTitle ?? `${m.externalType} ${m.externalId}`}</span><Pill status={m.status === 'has-file' || m.status === 'synced' ? 'acquired' : m.status === 'error' ? 'failed' : 'handed-off'}>{m.status}</Pill><span className="muted small">synced {ago(m.lastSyncedAt)}</span><button className="btn sm" onClick={async () => { if (await act(() => del(`/links/${m.id}`), 'Unlinked')) onChange(); }}>Unlink</button></div>)}
-      </Section>
     </div>
     <div>
       <Section title="Details"><dl className="kv">
@@ -157,7 +151,7 @@ function Diagnostics({ eventId }: { eventId: string }) {
     <div className="inline" style={{ marginBottom: 10 }}><button className="btn" onClick={() => (live ? void d.reload() : setLive(true))}><Icon n="refresh" size={14} /> {live ? 'Re-run live checks' : 'Run live connectivity checks'}</button>{d.data?.nextSearchAt && <span className="muted small">Next automatic search: {fmtDateTime(d.data.nextSearchAt)}</span>}</div>
     {d.error ? <ErrorBox error={d.error} /> : !d.data ? <Loading /> : <>
       <Section title="Why isn't this acquired?">{d.data.findings.map((f: any, i: number) => <div key={i} className={`finding ${f.severity}`}><Icon n={f.severity === 'info' ? 'info' : 'warn'} /><div>{f.message}{f.action && <small>→ {f.action}</small>}</div></div>)}</Section>
-      <div className="muted small" style={{ marginBottom: 10 }}>Owner: <b>{d.data.owner}</b> · Profile: <b>{d.data.profile.name}</b> ({d.data.profile.source})</div>
+      <div className="muted small" style={{ marginBottom: 10 }}>Profile: <b>{d.data.profile.name}</b> ({d.data.profile.source})</div>
       <Section title="Recent attempts">{d.data.recentAttempts.length === 0 ? <Empty>No attempts yet.</Empty> : <Attempts list={d.data.recentAttempts} />}</Section></>}
   </>;
 }
@@ -177,16 +171,15 @@ function HistoryTab({ eventId }: { eventId: string }) {
 
 /* ------------------------------------------------------------------ modals */
 function EditEvent({ e, profiles, onClose, onSaved }: { e: any; profiles: any[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: e.name, date: e.date ?? '', datePrecision: e.datePrecision ?? 'exact', time: e.time ?? '', venue: e.venue ?? '', city: e.city ?? '', country: e.country ?? '', eventType: e.eventType, status: e.status, posterUrl: e.posterUrl ?? '', description: e.description ?? '', profileId: e.profileId ?? '', acquisitionOwner: e.acquisitionOwner ?? '', aliases: e.aliases.filter((a: any) => a.kind !== 'historic').map((a: any) => a.alias) as string[] });
+  const [f, setF] = useState({ name: e.name, date: e.date ?? '', datePrecision: e.datePrecision ?? 'exact', time: e.time ?? '', venue: e.venue ?? '', city: e.city ?? '', country: e.country ?? '', eventType: e.eventType, status: e.status, posterUrl: e.posterUrl ?? '', description: e.description ?? '', profileId: e.profileId ?? '', aliases: e.aliases.filter((a: any) => a.kind !== 'historic').map((a: any) => a.alias) as string[] });
   const act = useAction(); const s = (k: string) => (ev: any) => setF({ ...f, [k]: ev.target.value });
-  return <Modal title="Edit event" wide onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={async () => { const r = await act(() => put(`/events/${e.id}`, { ...f, profileId: f.profileId || null, acquisitionOwner: f.acquisitionOwner || null }), 'Event saved'); if (r) onSaved(); }}>Save</button></>}>
+  return <Modal title="Edit event" wide onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={async () => { const r = await act(() => put(`/events/${e.id}`, { ...f, profileId: f.profileId || null }), 'Event saved'); if (r) onSaved(); }}>Save</button></>}>
     <p className="muted small" style={{ marginTop: 0 }}>Fields you edit are locked so metadata refreshes won't overwrite them. Unlock them from the Details panel.</p>
     <Field label="Name"><input value={f.name} onChange={s('name')} /></Field>
     <div className="row3"><Field label="Date"><input type="date" value={f.date} onChange={s('date')} /></Field><Field label="Date precision"><select value={f.datePrecision} onChange={s('datePrecision')}><option value="exact">Exact</option><option value="month">Month only</option><option value="estimated">Estimated</option><option value="tbd">TBD</option></select></Field><Field label="Time"><input value={f.time} placeholder="HH:MM" onChange={s('time')} /></Field></div>
     <div className="row3"><Field label="Venue"><input value={f.venue} onChange={s('venue')} /></Field><Field label="City"><input value={f.city} onChange={s('city')} /></Field><Field label="Country"><input value={f.country} onChange={s('country')} /></Field></div>
     <div className="row3"><Field label="Type"><select value={f.eventType} onChange={s('eventType')}>{Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-      <Field label="Status"><select value={f.status} onChange={s('status')}>{['announced', 'scheduled', 'completed', 'postponed', 'cancelled'].map((x) => <option key={x}>{x}</option>)}</select></Field>
-      <Field label="Acquisition owner"><select value={f.acquisitionOwner} onChange={s('acquisitionOwner')}><option value="">Inherit</option><option value="native">Wrestlarr</option><option value="sonarr">Sonarr</option><option value="radarr">Radarr</option></select></Field></div>
+      <Field label="Status"><select value={f.status} onChange={s('status')}>{['announced', 'scheduled', 'completed', 'postponed', 'cancelled'].map((x) => <option key={x}>{x}</option>)}</select></Field></div>
     <div className="row2"><Field label="Profile"><select value={f.profileId} onChange={s('profileId')}><option value="">Inherit</option>{profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field><Field label="Poster URL"><input value={f.posterUrl} onChange={s('posterUrl')} /></Field></div>
     <Field label="Aliases" help="Alternate names used when matching releases (e.g. WM42, WrestleMania XLII)."><Chips value={f.aliases} onChange={(v) => setF({ ...f, aliases: v })} /></Field>
     <Field label="Description"><textarea value={f.description} onChange={s('description')} /></Field>
@@ -204,14 +197,4 @@ function ImportModal({ e, onClose, onDone }: { e: any; onClose: () => void; onDo
   </Modal>;
 }
 
-function LinkModal({ e, apps, onClose, onDone }: { e: any; apps: any[]; onClose: () => void; onDone: () => void }) {
-  const [appId, setAppId] = useState<number | ''>(apps[0]?.id ?? ''); const [term, setTerm] = useState(''); const [items, setItems] = useState<any[] | null>(null); const [busy, setBusy] = useState(false); const act = useAction();
-  const find = async () => { if (appId === '') return; setBusy(true); const r = await act(() => get(`/events/${e.id}/links/suggest?appId=${appId}&term=${encodeURIComponent(term)}`)); setBusy(false); if (r) setItems(r); };
-  useEffect(() => { if (appId !== '') void find(); }, [appId]); // eslint-disable-line
-  return <Modal title="Link to Sonarr / Radarr" wide onClose={onClose} footer={<><button className="btn" onClick={onClose}>Close</button>{appId !== '' && <button className="btn" onClick={async () => { const r = await act(() => post(`/events/${e.id}/handoff`, { applicationId: appId })); if (r) { onDone(); onClose(); } }}>Hand off acquisition to this app</button>}</>}>
-    {apps.length === 0 ? <Empty>No external applications configured. Add one under Settings → Integrations.</Empty> : <>
-      <div className="inline" style={{ marginBottom: 10 }}><select value={appId} onChange={(x) => setAppId(Number(x.target.value))}>{apps.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.kind})</option>)}</select><input style={{ flex: 1 }} placeholder="Filter library…" value={term} onChange={(x) => setTerm(x.target.value)} onKeyDown={(x) => x.key === 'Enter' && void find()} /><button className="btn" onClick={find} disabled={busy}>Search</button></div>
-      {!items ? <Loading /> : items.length === 0 ? <Empty>No library items.</Empty> : <div className="table-wrap"><table className="t"><thead><tr><th>Title</th><th>Type</th><th>Has file</th><th>Match</th><th /></tr></thead><tbody>{items.map((i) => <tr key={`${i.externalType}${i.externalId}`}><td>{i.title}</td><td>{i.externalType}</td><td>{i.hasFile ? 'yes' : 'no'}</td><td>{Math.round(i.similarity * 100)}%</td><td><button className="btn sm primary" onClick={async () => { const r = await act(() => post(`/events/${e.id}/links`, { applicationId: appId, externalType: i.externalType, externalId: i.externalId, title: i.title, path: i.path }), 'Linked'); if (r) { onDone(); onClose(); } }}>Link</button></td></tr>)}</tbody></table></div>}</>}
-  </Modal>;
-}
 void Monitor;

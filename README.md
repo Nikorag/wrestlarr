@@ -1,6 +1,6 @@
 # Wrestlarr
 
-**A self-hosted professional-wrestling media manager in the style of Sonarr and Radarr.**
+**A self-hosted professional-wrestling media manager in the style of Sonarr and Radarr, but fully self-contained.**
 
 Wrestling doesn't fit a movie or TV model: a PPV is not a movie, and a weekly show is not a normal episodic series. Wrestlarr treats **promotions** and **events** as first-class things. It tracks what is coming, finds releases through your indexers, hands them to your download client, and imports them into a library you control.
 
@@ -15,7 +15,7 @@ Wrestling doesn't fit a movie or TV model: a PPV is not a movie, and a weekly sh
 - [First-run setup](#first-run-setup)
 - [How it works](#how-it-works)
 - [Prowlarr integration](#prowlarr-integration)
-- [Sonarr / Radarr integration](#sonarr--radarr-integration)
+- [Storage: max size and churn](#storage-max-size-and-churn)
 - [Docker, volumes and permissions](#docker-volumes-and-permissions)
 - [Configuration](#configuration)
 - [Reverse proxy](#reverse-proxy)
@@ -52,7 +52,8 @@ Wrestling doesn't fit a movie or TV model: a PPV is not a movie, and a weekly sh
 
 **Integrations**
 - **Prowlarr**: search, diagnostics, and a Radarr-compatible API so Prowlarr can sync its indexers into Wrestlarr.
-- Optional **Sonarr / Radarr** integration with *native*, *external* and *hybrid* modes, ownership tracking and no duplicate downloads. Removing an integration keeps all your data.
+- **Self-contained**: Wrestlarr does its own searching, grabbing and importing; it doesn't need Sonarr or Radarr.
+- **Storage controls**: a global max release size, and *churn* to delete old PPVs and episodes to save space.
 - Notifications: webhook, Discord, ntfy.
 
 **Product**
@@ -108,7 +109,7 @@ cp .env.example .env            # set PUID / PGID / TZ / DATA_DIR
 docker compose up -d --build
 ```
 
-The bundled `docker-compose.yml` is hardened (read-only root filesystem, all capabilities dropped, `no-new-privileges`, non-root user) and has a health check on `/ping`. `deploy/docker-compose.full-stack.yml` is an optional example that runs Prowlarr, qBittorrent, Radarr and Sonarr alongside Wrestlarr.
+The bundled `docker-compose.yml` is hardened (read-only root filesystem, all capabilities dropped, `no-new-privileges`, non-root user) and has a health check on `/ping`. `deploy/docker-compose.full-stack.yml` is an optional example that runs Prowlarr and qBittorrent alongside Wrestlarr.
 
 ### Kubernetes
 
@@ -166,17 +167,12 @@ Two independent ways to use Prowlarr:
 
 Prowlarr only uses "Radarr" apps for **indexer sync**, so that is what Wrestlarr's compatibility layer implements; unsupported Radarr endpoints return `501`. The full support matrix, test method and live-verification results are in [docs/RADARR-COMPAT.md](docs/RADARR-COMPAT.md).
 
-## Sonarr / Radarr integration
+## Storage: max size and churn
 
-Entirely optional. Without it Wrestlarr is fully standalone.
+Under **Settings → Media Management → Storage**:
 
-| Mode | Behaviour |
-|---|---|
-| **Native** | Wrestlarr does everything itself. External apps are ignored for ownership. |
-| **External** | Wrestlarr tracks events and hands releases/searches to Sonarr/Radarr, then syncs the result. |
-| **Hybrid** | Wrestlarr acquires natively unless an event is owned by an external app; ownership is tracked so the same event is never downloaded twice. |
-
-Removing an integration deletes only the connection and event links. Events, files and history stay, and previously external-owned events become native.
+- **Max release size (GB)**: releases larger than this are never auto-grabbed. You can still grab one by hand from interactive search.
+- **Churn after (days)**: PPV and weekly-show files whose event is older than this are deleted to reclaim space (0 = off). Churned events are marked *not wanted* so they are not downloaded again. A preview shows what would be removed.
 
 ## Docker, volumes and permissions
 
@@ -271,7 +267,6 @@ CI: [`.github/workflows/docker.yml`](.github/workflows/docker.yml) runs typechec
 | End-to-end acquire → import | Tested against mock indexers/clients over real HTTP |
 | Prowlarr as a Radarr app (indexer sync, update, delete) | **Verified live** against a real Prowlarr container |
 | qBittorrent, SABnzbd, NZBGet, Transmission, Deluge | Mock-tested only. Not yet run against real clients (Deluge category filtering needs its Label plugin) |
-| Sonarr / Radarr hand-off | Not yet run against real apps |
 | UI | Rendered and checked in headless Chromium (desktop and phone width); not exhaustively tested by hand |
 | Metadata | Wikipedia PPV discovery verified live for AEW (Worlds End 19 Dec 2026 found, merged with TheSportsDB). The TheSportsDB free key returns only ~15 events per season, so Wikipedia is the PPV source. Other promotions' Wikipedia pages parse in testing but vary in layout |
 
