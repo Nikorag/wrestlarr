@@ -120,3 +120,9 @@ export function useSort<T>(rows: T[], init: { key: string; dir: 1 | -1 }, getter
   const th = (key: string, label: string) => <th className="sortable" onClick={() => setS({ key, dir: s.key === key ? (-s.dir as 1 | -1) : 1 })}>{label}{s.key === key ? (s.dir === 1 ? ' ▲' : ' ▼') : ''}</th>;
   return { sorted, th };
 }
+
+/** Description text; on narrow screens it is clamped to a few lines with a Show more / less toggle. */
+export function Desc({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return <div className={`desc${open ? ' open' : ''}`}><span className="desc-text">{text}</span><button type="button" className="desc-toggle" onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</button></div>;
+}

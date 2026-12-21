@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CONTENT_LABEL, TYPE_LABEL, del, fmtDate, post, put } from '../api';
 import { MonitorFromPicker } from './Promotions';
-import { Badge, Chips, Confirm, Empty, ErrorBox, Field, Loading, Modal, Monitor, Page, Pill, Poster, Section, Switch, Tabs, Toolbar, ToolBtn, ToolSep, useAction, useApi, useSort, useToast } from '../components/ui';
+import { Badge, Chips, Desc, Confirm, Empty, ErrorBox, Field, Loading, Modal, Monitor, Page, Pill, Poster, Section, Switch, Tabs, Toolbar, ToolBtn, ToolSep, useAction, useApi, useSort, useToast } from '../components/ui';
 
 export default function PromotionDetail() {
   const { id } = useParams(); const nav = useNavigate(); const act = useAction(); const { push } = useToast();
@@ -33,7 +33,7 @@ export default function PromotionDetail() {
         <h1>{d.name} {!d.monitored && <Badge>paused</Badge>}</h1>
         <div className="facts">{d.country && <span>{d.country}</span>}{d.promotionType && <span>{d.promotionType}</span>}{d.website && <span><a href={d.website} target="_blank" rel="noreferrer noopener">{d.website.replace(/^https?:\/\//, '')}</a></span>}<span>{d.statistics.events} events</span><span>{d.statistics.acquired} acquired</span><span>{d.statistics.missing} missing</span><span>{d.statistics.upcoming} upcoming</span></div>
         <div>{d.aliases.slice(0, 10).map((a: string) => <Badge key={a}>{a}</Badge>)}</div>
-        {d.description && <div className="desc">{d.description.slice(0, 600)}</div>}
+        {d.description && <Desc text={d.description} />}
       </div>
     </div>
     <div className="page">

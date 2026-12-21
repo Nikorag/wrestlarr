@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { TYPE_LABEL, ago, del, fmtBytes, fmtDate, fmtDateTime, fmtEta, get, post, put } from '../api';
-import { Badge, Check, Confirm, Empty, ErrorBox, Field, Icon, Loading, Modal, Monitor, Page, Pill, Poster, Progress, Section, Tabs, Toolbar, ToolBtn, ToolSep, Chips, useAction, useApi, useToast } from '../components/ui';
+import { Badge, Desc, Check, Confirm, Empty, ErrorBox, Field, Icon, Loading, Modal, Monitor, Page, Pill, Poster, Progress, Section, Tabs, Toolbar, ToolBtn, ToolSep, Chips, useAction, useApi, useToast } from '../components/ui';
 
 const ageStr = (h?: number | null) => h == null ? '—' : h < 48 ? `${Math.round(h)}h` : `${Math.round(h / 24)}d`;
 
@@ -48,7 +48,7 @@ export default function EventDetail() {
           {e.lastSearchedAt && <span>Last searched {ago(e.lastSearchedAt)}</span>}
           <span>{e.fileCount} file{e.fileCount === 1 ? '' : 's'}</span>
         </div>
-        {e.description && <div className="desc">{e.description}</div>}
+        {e.description && <Desc text={e.description} />}
       </div>
     </div>
     <div className="page">
