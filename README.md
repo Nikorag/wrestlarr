@@ -174,6 +174,12 @@ Under **Settings → Media Management → Storage**:
 - **Max release size (GB)**: releases larger than this are never auto-grabbed. You can still grab one by hand from interactive search.
 - **Churn after (days)**: PPV and weekly-show files whose event is older than this are deleted to reclaim space (0 = off). Churned events are marked *not wanted* so they are not downloaded again. A preview shows what would be removed.
 
+## Releases
+
+- **Release**: push a tag like `v0.2.0`. CI tests it, builds a multi-arch image (`linux/amd64`, `linux/arm64`) and pushes it to `ghcr.io/<owner>/wrestlarr` as `0.2.0`, `0.2` and `latest`, then creates or updates the GitHub release with generated notes. Tags with a suffix (e.g. `v0.2.0-rc1`) are marked as pre-releases and don't move `latest`.
+- **Nightly**: every morning (05:00 UTC) a `nightly-YYYYMMDD` tag is created on `main` if it has changed since the last one. It's tested, published as `:nightly` and `:nightly-YYYYMMDD`, and listed as a pre-release. The 14 most recent nightlies are kept. Run it on demand from the Actions tab.
+- Pushes and pull requests to `main` only run the tests.
+
 ## Docker, volumes and permissions
 
 | Mount | Purpose |

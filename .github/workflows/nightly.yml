@@ -1,0 +1,74 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 5 * * *'      # every morning, 05:00 UTC
+  workflow_dispatch:
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - id: tag
+        name: Create nightly tag (only if main has changed since the last one)
+        run: |
+          last=$(git tag -l 'nightly-*' --sort=-creatordate | head -1)
+          if [ -n "$last" ] && [ "$(git rev-list -n1 "$last")" = "$(git rev-parse HEAD)" ]; then
+            echo "main unchanged since $last; nothing to do"; exit 0
+          fi
+          tag="nightly-$(date -u +%Y%m%d)"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then tag="$tag-$(date -u +%H%M)"; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Nightly build $tag"
+          git push origin "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.tag.outputs.tag }}
+
+  image:
+    needs: [tag, test]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      ref: ${{ needs.tag.outputs.tag }}
+      version: ${{ needs.tag.outputs.tag }}
+      channel: nightly
+
+  github-release:
+    needs: [tag, image]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-notes.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+      prerelease: true
+
+  prune:
+    needs: github-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Keep the 14 most recent nightly releases and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("nightly-"))] | sort_by(.createdAt) | reverse | .[14:] | .[].tagName' |
+          while read -r t; do gh release delete "$t" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes; done
